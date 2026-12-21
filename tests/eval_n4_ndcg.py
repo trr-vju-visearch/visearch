@@ -1,8 +1,7 @@
 """N4 Evaluation Harness: Compare ViSearch BM25/WAND top-10 against Pyserini/Lucene.
 
-Zero external dependencies beyond stdlib + vn_ranker when running locally on Mac.
-Pyserini is only imported lazily inside run_pyserini_queries() (recommended on
-Google Colab Free or a Windows PC with JDK 21).
+Zero external dependencies beyond stdlib + vn_ranker for local ViSearch evaluation.
+Pyserini is only imported lazily inside run_pyserini_queries() (requires JDK 21 + pyserini).
 """
 
 from __future__ import annotations
@@ -378,8 +377,8 @@ def run_pyserini_queries(
     except ImportError as exc:
         raise RuntimeError(
             "Không tìm thấy Pyserini trong môi trường hiện tại.\n"
-            "Khuyến nghị chạy 0 đồng trên Google Colab Free hoặc PC Windows (JDK 21):\n"
-            "  pip install -q pyserini faiss-cpu\n"
+            "Cài đặt Pyserini (yêu cầu JDK 21) rồi chạy lại:\n"
+            "  pip install pyserini faiss-cpu\n"
             "  python tests/eval_n4_ndcg.py --mode all --corpus data/corpus_100k.jsonl.gz "
             "--cache data/index_100k.pkl --out-dir data/n4_eval --build-qrels"
         ) from exc

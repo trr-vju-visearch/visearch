@@ -40,7 +40,7 @@ uv venv .venv && uv pip install pymupdf python-docx
 # Benchmark N3 (100.000 docs, 100 truy vấn, top-10 BM25)
 .venv/bin/python tests/bench_wand_100k.py
 
-# Đánh giá N4 đối chiếu Pyserini/Lucene (Colab Free / PC Windows có JDK 21)
+# Đánh giá N4 đối chiếu Pyserini/Lucene (yêu cầu JDK 21 & pyserini)
 python tests/eval_n4_ndcg.py --mode all --corpus data/corpus_100k.jsonl.gz --cache data/index_100k.pkl --out-dir data/n4_eval --build-qrels --threads 4
 ```
 

@@ -127,7 +127,7 @@ class JsonlDocStore:
         self._offsets: array[int] = array("Q")
         self._fh = None
         self._lock = threading.Lock()
-        # shortcut: .jsonl.gz không random-seek được nên fallback về title; nâng cấp sang SQLite/docstore khi TV1 chốt lưu văn bản gốc.
+        # .jsonl.gz không hỗ trợ random seek nên tạm fallback sang tiêu đề.
         if self.path.suffix == ".gz" or not self.path.is_file():
             return
 
