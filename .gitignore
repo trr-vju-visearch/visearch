@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Frontend (React / Vue)
+node_modules/
+dist/
+.env
+
+# Rust / C++ (lõi chỉ mục)
+target/
+build/
+*.o
+*.so
+*.pyd
+
+# Dữ liệu lớn, chỉ mục nhị phân & SQLite
+*.db
+*.sqlite3
+data/
+*.bz2
+*.gz
+
+# File tạm của máy tính & trình soạn thảo
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
