@@ -131,12 +131,4 @@ Tài liệu bàn giao cho **TV1 (`core_index/`)**, **TV2 (`query_engine/`)** và
 
 ---
 
-## 4. Tin nhắn mẫu gửi nhóm chat
 
-```text
-Mình (TV3) đã push đủ Phiên 1–4 lên PR #2 (feat/tv3-vn-ranker -> dev), hoàn tất toàn bộ phần độc lập (46/46 unittest PASS, 2.000/2.000 test_bruteforce_2000 PASS, N3 C++17 WAND p50=2.69 ms, HTTP nội bộ 127.0.0.1:8001 WAND p50=5.08 ms trên 100k docs). Báo cáo bàn giao riêng cho từng bạn ở docs/report_handoff_tv3.md:
-- @TV1: Khi đẩy core_index/, bám 6 hàm TV2 + 5 hàm RankedIndexInterface (hoặc thêm 3 thuộc tính array('I') để tự chạy C++17 WAND) và hỗ trợ get_positions() cho PhraseNode.
-- @TV2: Review giúp PR #2; hybrid_search đã nối trực tiếp query_engine (chưa đụng file của bạn). Khi xong BK-Tree truyền fuzzy_terms/spell_corrections vào là highlight ngay.
-- @TV4: Merge dev vào feat/tv4-web giúp nhé; chạy `.venv/bin/python -m vn_ranker.service --cache data/index_100k.pkl` là có ngay GET/POST /search & /health theo JSON mẫu trong docs/report_handoff_tv3.md.
-Còn duy nhất đối chiếu N4 với Pyserini (JDK 21) sẽ chạy trên Colab Free/Windows để điền con số cuối cùng vào report_tv3_experiments.md.
-```
