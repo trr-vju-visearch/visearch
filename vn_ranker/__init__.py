@@ -1,5 +1,7 @@
 """ViSearch Thành viên 3 package: Vietnamese normalization, readers, BM25/TF-IDF, WAND, snippets."""
 
+from .compact_index import CompactPostingIterator, CompactRankedIndex
+from .corpus import iter_corpus
 from .interfaces import NO_MORE_DOCS, PostingIterator, RankedIndexInterface
 from .mock_ranked_index import ListPostingIterator, MockRankedIndex
 from .normalizer import (
@@ -17,6 +19,9 @@ __all__ = [
     "NO_MORE_DOCS",
     "PostingIterator",
     "RankedIndexInterface",
+    "CompactPostingIterator",
+    "CompactRankedIndex",
+    "iter_corpus",
     "ListPostingIterator",
     "MockRankedIndex",
     "normalize",
