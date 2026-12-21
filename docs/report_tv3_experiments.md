@@ -1,6 +1,6 @@
 # Tổng hợp Số liệu Thực nghiệm Thành viên 3 (ViSearch)
 
-Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 trên nhánh `feat/tv3-vn-ranker` (cập nhật ngày **2026-12-21**, Phiên 3).
+Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 trên nhánh `feat/tv3-vn-ranker` (cập nhật ngày **2026-12-21**, Phiên 4). Báo cáo bàn giao cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](report_handoff_tv3.md).
 
 ---
 
@@ -26,10 +26,11 @@ Thu thập bằng `vn_ranker/corpus.py` theo cơ chế streaming trực tiếp `
 | `tests/test_wand_1000.py` (N2) | `MockRankedIndex` (1.000 doc, 30 tombstone, BM25/TF-IDF, `df > N/2`) | **1.000/1.000 PASS** | `2.216,8 ms` (cắt tỉa **79.5%**, chấm `239,514/1,166,116` postings) |
 | `tests/test_compact_index.py` (N2) | `CompactRankedIndex` (Python & C++17 `_wand_cpp`, có tombstone) | **1.000/1.000 PASS** | Khớp 100% với `exhaustive_search` cả 2 engine |
 | `tests/bench_wand_100k.py` | 100.000 doc thật (`corpus_100k.jsonl.gz`), 30 truy vấn đầu | **30/30 PASS** | Khớp tuyệt đối **bit-for-bit** (`-ffp-contract=off` + Shewchuk `fsum`) |
-| `tests/test_bruteforce_2000.py` (TV2) | Boolean & Phrase AST vs vét cạn | **2.000/2.000 PASS** | `682.8 ms` (chạy kiểm chứng lại Phiên 3) |
+| `tests/test_bruteforce_2000.py` (TV2) | Boolean & Phrase AST vs vét cạn | **2.000/2.000 PASS** | `759.3 ms` (chạy kiểm chứng lại Phiên 4) |
 | `tests/test_integration_tv2_tv3.py` | Tích hợp TV2 `query_engine` ↔ TV3 `vn_ranker` + snippet XSS | **4/4 PASS** | Phiên 3 — dấu cũ/mới, không dấu, De Morgan, tombstone, fuzzy |
-| `tests/test_n4_eval.py` | Unit test harness N4 (`dcg/ndcg`, TREC I/O, export, compare, silver qrels) | **6/6 PASS** | Phiên 3 |
-| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`) | **41/41 PASS** | `5.809 s` (0 failures, 0 errors, Phiên 3) |
+| `tests/test_n4_eval.py` | Unit test harness N4 (`dcg/ndcg`, TREC I/O, export, compare, silver qrels, `--mode compare --build-qrels`) | **7/7 PASS** | Phiên 4 |
+| `tests/test_service.py` | Unit test `hybrid_search`, `JsonlDocStore`, HTTP server (`/health`, `/search`, `400`/`404`) | **4/4 PASS** | Phiên 4 |
+| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`) | **46/46 PASS** | `7.010 s` (0 failures, 0 errors, Phiên 4) |
 
 ---
 
@@ -45,6 +46,15 @@ Thu thập bằng `vn_ranker/corpus.py` theo cơ chế streaming trực tiếp `
 | **WAND (C++17 `_wand_cpp`)** | **`2.69`** | **`6.07`** | **`7.73`** | **`2.89`** | **`7.91`** | **`96.56%`** | **ĐẠT** (`24.8x` nhanh hơn Python ở `p50`; `76.2x` nhanh hơn Exhaustive ở `mean`) |
 
 *(Cả 2 bản WAND chấm đúng `434,098 / 12,608,772` postings; bản C++17 thực hiện `skips=3,268,249`, `pivots=3,702,446`. Lưu ý: kết quả đo N4 cục bộ Phiên 3 trên 50 truy vấn con cũng nhất quán hoàn toàn: `p50=2.50 ms`, `p95=5.21 ms`, `mean=2.90 ms`, `max=9.33 ms`.)*
+
+### Bảng 3b — Độ trễ dịch vụ HTTP nội bộ (`vn_ranker/service.py`) trên 100.000 văn bản
+
+Đo ở **Phiên 4** qua loopback `127.0.0.1` (`ThreadingHTTPServer` stdlib, nạp `data/index_100k.pkl` trong **`1.65 s`**, bao gồm cả chi phí HTTP, parse JSON và trích đoạn `snippet_html` fallback `title`):
+
+| Nhóm truy vấn | Số truy vấn | `p50` (ms) | `p95` (ms) | `mean` (ms) | `max` (ms) | Ghi chú |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| WAND tự do (`GET /search`) | 20 | **`5.08`** | **`7.31`** | **`4.77`** | `8.49` | Đạt xa N3 (`< 30 ms`) |
+| Boolean AST (`GET /search`) | 5 | `10.66` | `528.03` | `115.00` | `528.03` | `doanh nghiệp AND NOT thuế` (`3.397` hits) bị chậm do chấm lại BM25 bằng Python |
 
 ### Bảng LaTeX sẵn dùng cho báo cáo
 
@@ -97,7 +107,11 @@ cd visearch
 # Bước 2: Cài Pyserini (trên Colab Free thường có sẵn Java 11/21; nếu cần JDK 21: apt-get install -y openjdk-21-jdk)
 pip install -q pyserini faiss-cpu
 
-# Bước 3: Chạy trọn bộ N4 (xuất JsonCollection pretokenized -> Lucene index -> JWhiteSpaceAnalyzer -> nDCG@10)
+# Cách 1 (đường nhanh — dùng lại data/n4_eval/visearch_run.trec đã đo trên Mac, chỉ upload corpus_100k.jsonl.gz + visearch_run.trec)
+python tests/eval_n4_ndcg.py --mode pyserini --corpus data/corpus_100k.jsonl.gz --out-dir data/n4_eval --threads 4
+python tests/eval_n4_ndcg.py --mode compare --corpus data/corpus_100k.jsonl.gz --out-dir data/n4_eval --build-qrels
+
+# Cách 2 (chạy trọn gói cả ViSearch + Pyserini trên cùng máy Colab/Windows)
 python tests/eval_n4_ndcg.py \
   --mode all \
   --corpus data/corpus_100k.jsonl.gz \

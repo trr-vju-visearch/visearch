@@ -540,6 +540,21 @@ def _load_or_build_index(corpus_path: Path, cache_path: Path) -> CompactRankedIn
     return idx
 
 
+def _merge_runs(
+    vi_runs: dict[str, list[tuple[int, float]]],
+    py_runs: dict[str, list[tuple[int, float]]],
+    queries: list[tuple[str, str, bool]],
+) -> dict[str, list[tuple[int, float]]]:
+    """Merge unique candidate doc_ids from both ViSearch and Pyserini runs."""
+    merged: dict[str, list[tuple[int, float]]] = {}
+    for qid, _, _ in queries:
+        combined: dict[int, float] = {}
+        for doc_id, score in vi_runs.get(qid, []) + py_runs.get(qid, []):
+            combined.setdefault(doc_id, score)
+        merged[qid] = list(combined.items())
+    return merged
+
+
 def _select_queries(accent_only: bool) -> list[tuple[str, str, bool]]:
     if accent_only:
         return [q for q in N4_QUERIES if q[2]]
@@ -685,7 +700,14 @@ def main() -> None:
     if args.mode == "compare":
         vi_runs = read_trec_run(vi_run_path)
         py_runs = read_trec_run(py_run_path)
-        qrels = read_qrels(qrels_path) if qrels_path.exists() else None
+        qrels: dict[str, dict[int, int]] | None = None
+        if args.build_qrels:
+            merged_runs = _merge_runs(vi_runs, py_runs, queries)
+            qrels = build_silver_qrels(corpus_path, merged_runs, queries)
+            write_qrels(qrels_path, qrels)
+            print(f"[qrels] wrote pooled silver qrels -> {qrels_path}", flush=True)
+        elif qrels_path.exists():
+            qrels = read_qrels(qrels_path)
         metrics = compare_rankings(vi_runs, py_runs, qrels=qrels, k=args.k, k1=args.k1)
         _print_comparison(metrics, k=args.k)
         return
@@ -710,12 +732,9 @@ def main() -> None:
         )
         write_trec_run(py_run_path, py_runs, run_tag="pyserini_lucene_bm25")
 
-        qrels: dict[str, dict[int, int]] | None = None
+        qrels = None
         if args.build_qrels:
-            merged_runs = {
-                qid: list({d: s for d, s in vi_runs.get(qid, []) + py_runs.get(qid, [])}.items())
-                for qid, _, _ in queries
-            }
+            merged_runs = _merge_runs(vi_runs, py_runs, queries)
             qrels = build_silver_qrels(corpus_path, merged_runs, queries)
             write_qrels(qrels_path, qrels)
         elif qrels_path.exists():

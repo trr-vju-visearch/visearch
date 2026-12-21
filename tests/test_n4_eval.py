@@ -9,10 +9,12 @@ from pathlib import Path
 
 from tests.eval_n4_ndcg import (
     N4_QUERIES,
+    _merge_runs,
     build_silver_qrels,
     compare_rankings,
     dcg_at_k,
     export_pyserini_collection,
+    main as eval_n4_main,
     ndcg_at_k,
     read_qrels,
     read_trec_run,
@@ -148,6 +150,55 @@ class TestN4EvalHarness(unittest.TestCase):
             self.assertEqual(qrels["Q01"][0], 3)  # all query terms in title
             self.assertEqual(qrels["Q01"][1], 2)  # exact phrase in text
             self.assertNotIn(2, qrels["Q01"])  # non-matching doc not pooled
+
+    def test_compare_mode_build_qrels_pools_both_runs(self):
+        from unittest.mock import patch
+
+        docs = [
+            {"doc_id": 0, "title": "Luật doanh nghiệp nhà nước", "text": "Quy định chung."},
+            {"doc_id": 1, "title": "Kinh tế", "text": "Áp dụng luật doanh nghiệp nhà nước."},
+        ]
+        vi_runs = {"Q01": [(1, 2.2 * 3.0)]}
+        py_runs = {"Q01": [(0, 2.5)]}
+        merged = _merge_runs(vi_runs, py_runs, [("Q01", "luật doanh nghiệp nhà nước", True)])
+        self.assertEqual({d for d, _ in merged["Q01"]}, {0, 1})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            corpus = base / "docs.jsonl"
+            with corpus.open("w", encoding="utf-8") as f:
+                for rec in docs:
+                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            vi_path = base / "visearch_run.trec"
+            py_path = base / "pyserini_run.trec"
+            qrels_path = base / "qrels_silver.txt"
+            write_trec_run(vi_path, vi_runs, run_tag="vi")
+            write_trec_run(py_path, py_runs, run_tag="py")
+
+            argv = [
+                "eval_n4_ndcg.py",
+                "--mode",
+                "compare",
+                "--corpus",
+                str(corpus),
+                "--out-dir",
+                str(base),
+                "--visearch-run",
+                str(vi_path),
+                "--pyserini-run",
+                str(py_path),
+                "--qrels",
+                str(qrels_path),
+                "--build-qrels",
+            ]
+            with patch("sys.argv", argv):
+                eval_n4_main()
+
+            self.assertTrue(qrels_path.exists())
+            qrels = read_qrels(qrels_path)
+            # Pooled qrels must include doc 0 (from Pyserini run) and doc 1 (from ViSearch run).
+            self.assertEqual(qrels["Q01"][0], 3)
+            self.assertEqual(qrels["Q01"][1], 2)
 
 
 if __name__ == "__main__":
