@@ -36,12 +36,3 @@ Báo cáo tổng hợp bàn giao đầy đủ cho TV1/TV2/TV4 xem tại:
 | 6 | TV3, TV4 | **Nghiệm thu đối chiếu Pyserini/Lucene (N4)** | Chốt bộ 50 truy vấn cố định `Q01..Q50` và ngưỡng N4 (`\|Δ nDCG@10\| <= 0.01` hoặc `Proxy nDCG@10 >= 0.99`), chạy `tests/eval_n4_ndcg.py --mode all` trên Colab Free / PC Windows (JDK 21). | Chờ chạy & chốt |
 
 ---
-
-## 3. Tin nhắn mẫu gửi nhóm chat
-
-```text
-Mình (TV3) đã push đủ Phiên 1–4 lên PR #2 (feat/tv3-vn-ranker -> dev): lõi vn_ranker/, corpus 100k (N1), chứng minh T5, N2 (1.000/1.000), C++17 WAND N3 (p50=2.69 ms), HTTP nội bộ 127.0.0.1:8001 (WAND p50=5.08 ms), 46/46 unittest PASS và 2.000/2.000 test_bruteforce_2000 PASS. Xem báo cáo bàn giao chi tiết ở docs/report_handoff_tv3.md:
-- @TV1: Khi đẩy core_index/, bám 6 hàm TV2 + 5 hàm RankedIndexInterface (hoặc thêm 3 thuộc tính array('I') để chạy C++17 WAND) và hỗ trợ get_positions() cho PhraseNode.
-- @TV2: Review giúp PR #2 + xác nhận dùng chung vn_ranker.normalizer.normalize() (dấu kiểu mới) và gửi tiến độ BK-Tree để nối fuzzy_terms vào snippet/hybrid_search.
-- @TV4: Merge dev vào feat/tv4-web giúp nhé; có thể chạy ngay `.venv/bin/python -m vn_ranker.service --cache data/index_100k.pkl` để nối NestJS với /health và /search.
-```
