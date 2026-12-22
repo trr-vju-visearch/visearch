@@ -41,6 +41,14 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
    - `doc_lengths: array('I')`
    - `get_tombstones_sorted() -> array('I') | None`
 4. **Hỗ trợ `PhraseNode` (`"..."`):** `CompactRankedIndex` hiện là **non-positional** (`get_positions()` trả `[]`) để giữ RAM ở mức `~1.06 GB` / 100k docs (`index_100k.pkl` `339 MB`). Khi tích hợp thật, TV1 cần cung cấp chỉ mục vị trí trong `get_positions(term, doc_id, accent_sensitive)` (hoặc thống nhất fallback quét văn bản gốc cho tập ứng viên sau phép giao `AND`).
+5. **Đối chiếu trực tiếp nhánh `feat/tv1-index` (`eb831a0`):**
+   - *Đã sẵn sàng:* `ViSearchIndex(normalizer=vn_ranker.normalizer.normalize)`, 6 hàm `SearchIndexInterface`, `get_positions()` cho `PhraseNode`, `Bitset64` tombstone, `save_to_disk()` / `load_from_disk()`.
+   - *Cần bổ sung trước khi ghép WAND/BM25:*
+     1. Lưu `doc_lengths` (`array('I')`, ghi nhận `len(toks_acc)` trong `add_document()`, cập nhật tổng token khi `delete_document()`, serialize vào `meta.json`) và cài `get_doc_length()`, `get_avg_doc_length()`, `get_num_docs()`.
+     2. Thống nhất `PostingIterator` dùng `NO_MORE_DOCS` thay vì `None` và bổ sung `tf()` (lưu `tf` song song hoặc đọc từ độ dài `positions`).
+     3. Cài `get_upper_bound(term, model, accent_sensitive, k1, b)` (cache và xóa cache khi `add_document()` / `delete_document()`).
+     4. *Tùy chọn tăng tốc N3 (`< 30 ms`):* expose `get_flat_posting_arrays()`, `doc_lengths`, `get_tombstones_sorted()` để kích hoạt `_wand_cpp`; lưu ý `seg.positions` dạng `dict[tuple[str, int], list[int]]` sẽ tiêu tốn nhiều RAM ở quy mô 100.000 văn bản.
+     5. Bổ sung unit test vào `tests/test_member1.py` (hiện đang rỗng) và mở PR từ `feat/tv1-index` vào `dev`.
 
 ### 2.2. Dành cho TV2 (`query_engine/`)
 1. **Tích hợp đã kiểm chứng:** `tests/test_integration_tv2_tv3.py` (4/4) và `vn_ranker/service.py` (`hybrid_search`) gọi trực tiếp `parse_boolean_query → optimize_ast → evaluate_ast` mà không chỉnh sửa `query_engine/`.
