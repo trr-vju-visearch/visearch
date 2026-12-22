@@ -15,15 +15,15 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 | Chuẩn hóa tiếng Việt (F1) | `vn_ranker/normalizer.py` | **Xong.** NFC → chữ thường → dấu thanh **kiểu mới** (`hoà→hòa`, `uỷ→ủy`, `thuý→thúy`, giữ ngoại lệ `qu-`/`gi-`) → bóc dấu nhanh (`str.maketrans`) → tách âm tiết (không lọc stopword) + `tokenize_with_spans()`. |
 | Đọc đa định dạng (F1) | `vn_ranker/readers.py` | **Xong.** `.txt` (`utf-8-sig`/`cp1258`/`latin-1`), `.pdf` (`pymupdf`), `.docx` (`python-docx`, cả bảng và ô gộp ngang). |
 | Hợp đồng WAND / BM25 | `vn_ranker/interfaces.py` | **Xong.** `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` kế thừa `shared.interfaces.SearchIndexInterface`. |
-| Xếp hạng & WAND (F3, T5) | `vn_ranker/scoring.py`, `wand.py`, `_wand_cpp.cpp`, `build_cpp.py` | **Xong.** BM25 chuẩn Lucene (`k1=1.2, b=0.75`, IDF > 0), TF-IDF log-scaled, WAND Python + C++17 zero-copy (`-ffp-contract=off`, Shewchuk `fsum`). `build_cpp.py` tự nhận diện `CXX` / `clang++` / `g++`. |
+| Xếp hạng & WAND (F3, T5) | `vn_ranker/scoring.py`, `wand.py`, `_wand_cpp.cpp`, `build_cpp.py`, `tests/test_build_cpp.py` | **Xong.** BM25 chuẩn Lucene (`k1=1.2, b=0.75`, IDF > 0), TF-IDF log-scaled, WAND Python + C++17 zero-copy (`-ffp-contract=off`, Shewchuk `fsum`, guard `NOMINMAX`). `build_cpp.py` hỗ trợ POSIX (`clang++`/`g++`) và Windows (`cl.exe` MSVC / MinGW `g++`), tự fallback Python thuần nếu chưa biên dịch. |
 | Dữ liệu 100.000 văn bản (N1) | `vn_ranker/corpus.py`, `compact_index.py` | **Xong.** `data/` (đã `.gitignore`): `corpus_1k.jsonl` (`8.3 MB`), `corpus_10k.jsonl` (`77 MB`), `corpus_100k.jsonl.gz` (`95 MB`: `1.944` `viwikisource_legal` + `98.056` `viwiki`), `index_100k.pkl` (`339 MB`, `avgdl=529.0`). |
 | Độ chính xác N2 & T5 | `tests/test_wand_1000.py`, `test_compact_index.py`, `test_integration_tv2_tv3.py` | **PASS.** `test_wand_1000`: **1.000/1.000** (`2.203,1 ms`, cắt tỉa `79.5%`); `test_compact_index`: **1.000/1.000** cả C++17 & Python có tombstone; `bench_wand_100k`: **30/30 bit-for-bit**; `test_bruteforce_2000` (TV2): **2.000/2.000** (`759.3 ms`). |
 | Hiệu năng top-10 (N3 < 30 ms) | `tests/bench_wand_100k.py` | **ĐẠT.** C++17 WAND (100 truy vấn, 100k docs): **`p50=2.69 ms`**, **`p95=6.07 ms`**, `p99=7.73 ms`, `mean=2.89 ms`, cắt tỉa **`96.56%`** (nhanh hơn Python `24.8x` ở `p50`). |
 | Snippet tô sáng an toàn XSS (F3) | `vn_ranker/snippet.py` | **Xong.** Cửa sổ trượt 200–300 ký tự, hỗ trợ có dấu / không dấu / dấu cũ-mới / `fuzzy_terms`, escape HTML chống XSS. |
-| Dịch vụ HTTP nội bộ cho TV4 | `vn_ranker/service.py`, `tests/test_service.py` | **Xong.** Stdlib `ThreadingHTTPServer` (`127.0.0.1:8001`), nạp cache `1.65 s`. **WAND (20 truy vấn):** `p50=5.08 ms`, `p95=7.31 ms`, `mean=4.77 ms`, `max=8.49 ms`. **Boolean (5 truy vấn):** `p50=10.66 ms`, `mean=115.00 ms`, `max=528.03 ms` (`doanh nghiệp AND NOT thuế` trả `3.397` hits). Hỗ trợ `titles` dạng `dict` lẫn `list`. |
+| Dịch vụ HTTP nội bộ cho TV4 | `vn_ranker/service.py`, `tests/test_service.py` | **Xong.** Stdlib `ThreadingHTTPServer` (`127.0.0.1:8001`), nạp cache `1.65 s`, tích hợp lazy `BooleanQueryService` + `BK-Tree` (`fuzzy_terms`, `GET fuzzy=1|0`, `POST enable_fuzzy`, `--no-fuzzy`, `--bktree-min-df`, `GET /health` trả `fuzzy_enabled`). **WAND (20 truy vấn):** `p50=5.08 ms`, `p95=7.31 ms`, `mean=4.77 ms`, `max=8.49 ms`. **Boolean (5 truy vấn):** `p50=10.66 ms`, `mean=115.00 ms`, `max=528.03 ms`. Hỗ trợ `titles` dạng `dict` lẫn `list`. |
 | Adapter nối tạm TV1 (`core_index/`) | `vn_ranker/tv1_adapter.py`, `tests/test_tv1_adapter.py` | **Xong.** `TV1RankedAdapter` + `TV1PostingIteratorAdapter` không import cứng `core_index/`, tự ủy quyền khi TV1 bổ sung API gốc. Đã kiểm chứng với `ViSearchIndex` thật (`eb831a0`): **9/9 PASS** (`1.204 s`, đủ 3 codec `elias_fano`/`vbyte`/`roaring`, flush/merge, `save_to_disk`/`load_from_disk`, 100 doc từ `corpus_1k.jsonl` + tombstone + `PhraseNode`). |
 | Harness đối chiếu N4 | `tests/eval_n4_ndcg.py`, `tests/test_n4_eval.py` | **Xong phần ViSearch.** 50 truy vấn `Q01..Q50` (`p50=2.50 ms`, `p95=5.21 ms`, `self nDCG@10=0.9431`). Hỗ trợ `--mode compare --build-qrels` gộp pool 2 run. Bước đối chiếu Pyserini/Lucene yêu cầu môi trường JDK 21 + `pyserini`. |
-| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **52/52 unittest PASS** (`3 skipped` do `core_index/` chưa merge vào `dev`; `6.823 s`, 0 fail, 0 error; khi nạp `core_index/` từ `eb831a0`: `tests/test_tv1_adapter.py` **9/9 PASS** trong `1.204 s`) + **2.000/2.000 PASS** (`663.0 ms`). |
+| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **67/67 unittest PASS** (`3 skipped` do `core_index/` chưa merge vào `dev`; `70 tests ran` trong `7.698 s`, 0 fail, 0 error; khi nạp `core_index/` từ `eb831a0`: `tests/test_tv1_adapter.py` **9/9 PASS** trong `1.204 s`) + **2.000/2.000 PASS** (`674.2 ms`). |
 
 ---
 
@@ -66,15 +66,17 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
    - *Kết quả kiểm chứng với `eb831a0`:* `tests/test_tv1_adapter.py` đạt **9/9 PASS** (`1.204 s`), khớp tuyệt đối `exhaustive_search` và `MockRankedIndex` trên cả 3 codec (`elias_fano`, `vbyte`, `roaring`), `delta_threshold=3` + `merge_segments()`, `save_to_disk`/`load_from_disk`, và 100 văn bản thật đầu tiên từ `data/corpus_1k.jsonl` (kèm 5 tombstone, 15 truy vấn BM25 WAND và 5 truy vấn Boolean/Phrase).
 
 ### 2.2. Dành cho TV2 (`query_engine/`)
-1. **Tích hợp đã kiểm chứng:** `tests/test_integration_tv2_tv3.py` (4/4) và `vn_ranker/service.py` (`hybrid_search`) gọi trực tiếp `parse_boolean_query → optimize_ast → evaluate_ast` mà không chỉnh sửa `query_engine/`.
+1. **Đã hợp nhất PR #7 (`e760214`) & nối trực tiếp `BK-Tree`:**
+   - `vn_ranker/service.py` đã tích hợp lazy `BooleanQueryService` (`expand_ast_fuzzy` cho nhánh Boolean/Phrase và `suggest_for_free_query` cho nhánh WAND tự do), chỉ dựng `BK-Tree` khi truy vấn có từ `df == 0`, có `threading.Lock` bảo vệ khởi tạo đồng thời trên `ThreadingHTTPServer`, và trả `fuzzy_terms` + `spell_corrections` + `results[]` + `metrics.snippet_ms` khớp `shared/ast_schema_sample.json`.
+   - `query_engine/mock_index.py` đã chuyển sang gọi `vn_ranker.normalizer.normalize()`, `query_engine/lexer.py` đã đồng bộ chỉ nhận `AND`/`OR`/`NOT` viết hoa.
 2. **Định tuyến lai (Hybrid):**
    - Truy vấn tự do (không có `"`, `(`, `)`, hoặc toán tử viết hoa đứng độc lập `AND`/`OR`/`NOT`) → gọi thẳng `wand_search()` (nhờ vậy `"not nhac viet nam"` không bị nhận nhầm là toán tử `NOT`).
    - Truy vấn Boolean/Phrase → `evaluate_ast()` lọc tập `doc_id`, bỏ qua nhánh `NotNode` khi lấy từ chấm điểm/highlight, sau đó chấm điểm BM25/TF-IDF bằng `math.fsum` và tạo `snippet_html`.
    - *Lưu ý hiệu năng:* Truy vấn Boolean diện rộng (`doanh nghiệp AND NOT thuế` → `3.397` hits) đang tốn `526.97 ms` do chấm điểm lại bằng Python (`_rank_boolean_candidates`); có thể đẩy bước chấm lại tập ứng viên sang C++ khi tối ưu thêm.
-3. **Nối BK-Tree:** Truyền `fuzzy_terms: list[str]` và `spell_corrections: dict[str, list[str]]` vào `hybrid_search(...)` (hoặc `POST /search`) để tô sáng `<mark>` an toàn XSS.
-4. **Đề xuất đồng bộ hợp đồng:**
-   - Thay `MockIndex.normalize()` (chưa chuẩn hóa dấu kiểu mới) bằng `vn_ranker.normalizer.normalize()`.
-   - Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` (giữ nguyên 6 hàm gốc của `SearchIndexInterface`) và đổi `vn_ranker/interfaces.py` thành re-export để giữ tương thích ngược.
+3. **Phản hồi môi trường (`requirements.txt` & `build_cpp.py`):**
+   - Đã thêm `requirements.txt` ở thư mục gốc (`pymupdf>=1.24.0`, `python-docx>=1.1.0`).
+   - `vn_ranker/build_cpp.py` đã hỗ trợ biên dịch cả POSIX (`clang++`/`g++`) lẫn Windows (`cl.exe` MSVC / MinGW `g++`), thêm `#ifndef NOMINMAX` trong `_wand_cpp.cpp`. **Không bắt buộc biên dịch C++** để chạy test/dịch vụ vì `wand_search()` tự fallback sang Python thuần.
+4. **Còn lại cần chốt hợp đồng:** Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` (giữ nguyên 6 hàm gốc của `SearchIndexInterface`) và đổi `vn_ranker/interfaces.py` thành re-export để giữ tương thích ngược.
 
 ### 2.3. Dành cho TV4 (`web_app/` — NestJS + SvelteKit)
 1. **Phương án kết nối NestJS ↔ Python:**
@@ -148,4 +150,4 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
    python tests/eval_n4_ndcg.py --mode compare --corpus data/corpus_100k.jsonl.gz --out-dir data/n4_eval --build-qrels
    ```
    Chi tiết cách chạy trọn gói `--mode all` xem tại [`docs/report_tv3_experiments.md`](report_tv3_experiments.md).
-2. **Ghép toàn hệ thống:** Kết nối `core_index/` (TV1 + `get_positions()`), BK-Tree (TV2) và route search phía NestJS (TV4).
+2. **Ghép toàn hệ thống:** Kết nối `core_index/` (TV1 + `get_positions()` / checklist mục 2.1) và route search phía NestJS (TV4). Phần `BK-Tree` + `BooleanQueryService` của TV2 đã được nối vào `vn_ranker/service.py`.

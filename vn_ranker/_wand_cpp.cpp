@@ -1,6 +1,9 @@
 // Zero-copy C++17 WAND top-k extension for ViSearch (F3, T5, N2, N3).
 // Matches vn_ranker/wand.py and vn_ranker/scoring.py bit-for-bit (Shewchuk fsum + exact op order).
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 

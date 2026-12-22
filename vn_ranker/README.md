@@ -11,21 +11,22 @@ Package xử lý tiếng Việt, đọc đa định dạng tài liệu, xếp h�
 | `readers.py` | Đọc `.txt` (`utf-8-sig`/`cp1258`/`latin-1`), `.pdf` (`pymupdf`), `.docx` (`python-docx`, cả bảng và ô gộp ngang). |
 | `scoring.py` | BM25 chuẩn Lucene (`k1=1.2, b=0.75`, IDF luôn dương) và TF-IDF log-scaled. |
 | `wand.py` | WAND dynamic pruning (`math.fsum`, phá hòa cố định `(-score, doc_id)`, cắt tỉa an toàn `eps=1e-12`) + `exhaustive_search`. Tự gọi đường tăng tốc C++17 khi khả dụng. |
-| `_wand_cpp.cpp`, `build_cpp.py` | Extension CPython C++17 zero-copy (`Py_buffer` trên `array('I')`, `-ffp-contract=off`, Shewchuk ExactSum khớp bit-for-bit với `math.fsum`). |
+| `_wand_cpp.cpp`, `build_cpp.py` | Extension CPython C++17 zero-copy (`Py_buffer` trên `array('I')`, `-ffp-contract=off`, Shewchuk ExactSum khớp bit-for-bit với `math.fsum`); hỗ trợ biên dịch POSIX (`clang++`/`g++`) và Windows (`cl.exe` MSVC / MinGW `g++`), bảo vệ `NOMINMAX`. |
 | `compact_index.py` | Chỉ mục mảng phẳng `CompactRankedIndex` (non-positional, 100k docs lưu cache `index_100k.pkl` ~339 MB, load ~1.5 s). |
 | `tv1_adapter.py` | Adapter mỏng `TV1RankedAdapter` & `TV1PostingIteratorAdapter` nối `core_index.ViSearchIndex` vào `RankedIndexInterface` (không import cứng `core_index/`, tự ủy quyền khi TV1 bổ sung API gốc). |
 | `mock_ranked_index.py` | Mock index in-memory hỗ trợ cả 6 hàm TV2 (`get_positions()` đầy đủ) lẫn 5 hàm WAND TV3 + tombstone. |
 | `corpus.py` | CLI streaming trực tiếp `.xml.bz2` từ `dumps.wikimedia.your.org` (không bung XML/bz2 thô ra đĩa). |
 | `snippet.py` | Cửa sổ trượt 200–300 ký tự, hỗ trợ có dấu / không dấu / dấu cũ-mới / `fuzzy_terms`, escape HTML chống XSS. |
-| `service.py` | Định tuyến lai `hybrid_search` (WAND tự do + AST Boolean TV2) & dịch vụ HTTP nội bộ stdlib (`127.0.0.1:8001`). |
+| `service.py` | Định tuyến lai `hybrid_search` (WAND tự do + AST Boolean TV2 + sửa lỗi chính tả lazy `BK-Tree`) & dịch vụ HTTP nội bộ stdlib (`127.0.0.1:8001`). |
 
 ## 2. Thiết lập & biên dịch C++17 WAND
 
 ```bash
-# Cài phụ thuộc tối thiểu (dùng uv hoặc pip)
-uv venv .venv && uv pip install pymupdf python-docx
+# Cài phụ thuộc tối thiểu từ requirements.txt ở thư mục gốc
+pip install -r requirements.txt
 
-# Biên dịch C++17 WAND (tự nhận diện CXX / clang++ / g++; nếu không có sẽ fallback Python)
+# Biên dịch C++17 WAND (tùy chọn tăng tốc N3; tự nhận diện CXX / cl / clang++ / g++ trên POSIX & Windows)
+# Nếu không biên dịch, wand_search tự động fallback sang Python thuần.
 .venv/bin/python -m vn_ranker.build_cpp
 ```
 
@@ -56,8 +57,8 @@ python tests/eval_n4_ndcg.py --mode all --corpus data/corpus_100k.jsonl.gz --cac
 ```
 
 Endpoint:
-- `GET /health` → trạng thái nạp chỉ mục, `num_docs`, `avg_doc_length`, `cpp_wand_enabled`.
-- `GET /search?q=...&k=10&mode=auto&model=bm25&accent=1` → trả JSON xếp hạng + `snippet_html` + `metrics`.
-- `POST /search` → JSON `{query, k, mode, model, accent_sensitive, fuzzy_terms, spell_corrections}`.
+- `GET /health` → trạng thái nạp chỉ mục, `num_docs`, `avg_doc_length`, `cpp_wand_enabled`, `fuzzy_enabled`.
+- `GET /search?q=...&k=10&mode=auto&model=bm25&accent=1&fuzzy=1` → trả JSON xếp hạng + `fuzzy_terms` + `spell_corrections` + `snippet_html` + `metrics`.
+- `POST /search` → JSON `{query, k, mode, model, accent_sensitive, enable_fuzzy, fuzzy_terms, spell_corrections}`.
 
 Chi tiết tích hợp cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](../docs/report_handoff_tv3.md).
