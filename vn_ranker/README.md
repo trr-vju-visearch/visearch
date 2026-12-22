@@ -13,6 +13,7 @@ Package xử lý tiếng Việt, đọc đa định dạng tài liệu, xếp h�
 | `wand.py` | WAND dynamic pruning (`math.fsum`, phá hòa cố định `(-score, doc_id)`, cắt tỉa an toàn `eps=1e-12`) + `exhaustive_search`. Tự gọi đường tăng tốc C++17 khi khả dụng. |
 | `_wand_cpp.cpp`, `build_cpp.py` | Extension CPython C++17 zero-copy (`Py_buffer` trên `array('I')`, `-ffp-contract=off`, Shewchuk ExactSum khớp bit-for-bit với `math.fsum`). |
 | `compact_index.py` | Chỉ mục mảng phẳng `CompactRankedIndex` (non-positional, 100k docs lưu cache `index_100k.pkl` ~339 MB, load ~1.5 s). |
+| `tv1_adapter.py` | Adapter mỏng `TV1RankedAdapter` & `TV1PostingIteratorAdapter` nối `core_index.ViSearchIndex` vào `RankedIndexInterface` (không import cứng `core_index/`, tự ủy quyền khi TV1 bổ sung API gốc). |
 | `mock_ranked_index.py` | Mock index in-memory hỗ trợ cả 6 hàm TV2 (`get_positions()` đầy đủ) lẫn 5 hàm WAND TV3 + tombstone. |
 | `corpus.py` | CLI streaming trực tiếp `.xml.bz2` từ `dumps.wikimedia.your.org` (không bung XML/bz2 thô ra đĩa). |
 | `snippet.py` | Cửa sổ trượt 200–300 ký tự, hỗ trợ có dấu / không dấu / dấu cũ-mới / `fuzzy_terms`, escape HTML chống XSS. |
