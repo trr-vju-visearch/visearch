@@ -259,6 +259,8 @@ def hybrid_search(
         if doc_title_getter is not None:
             return doc_title_getter(doc_id)
         titles = getattr(index, "titles", None)
+        if isinstance(titles, dict):
+            return str(titles.get(doc_id, ""))
         if titles is not None and 0 <= doc_id < len(titles):
             return str(titles[doc_id])
         return ""

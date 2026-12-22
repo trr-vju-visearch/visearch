@@ -1,6 +1,6 @@
 # Báo cáo Tổng hợp & Hướng dẫn Tích hợp Thành viên 3 (ViSearch)
 
-Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướng dẫn tích hợp dành cho **TV1 (`core_index/`)**, **TV2 (`query_engine/`)** và **TV4 (`web_app/`)**. Cập nhật ngày **2026-12-21**.
+Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướng dẫn tích hợp dành cho **TV1 (`core_index/`)**, **TV2 (`query_engine/`)** và **TV4 (`web_app/`)**. Cập nhật ngày **2026-12-22**.
 
 > Tài liệu kỹ thuật kèm theo:
 > - Chứng minh toán học T5 (WAND): [`docs/proof_T5_wand.md`](proof_T5_wand.md)
@@ -20,9 +20,10 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 | Độ chính xác N2 & T5 | `tests/test_wand_1000.py`, `test_compact_index.py`, `test_integration_tv2_tv3.py` | **PASS.** `test_wand_1000`: **1.000/1.000** (`2.203,1 ms`, cắt tỉa `79.5%`); `test_compact_index`: **1.000/1.000** cả C++17 & Python có tombstone; `bench_wand_100k`: **30/30 bit-for-bit**; `test_bruteforce_2000` (TV2): **2.000/2.000** (`759.3 ms`). |
 | Hiệu năng top-10 (N3 < 30 ms) | `tests/bench_wand_100k.py` | **ĐẠT.** C++17 WAND (100 truy vấn, 100k docs): **`p50=2.69 ms`**, **`p95=6.07 ms`**, `p99=7.73 ms`, `mean=2.89 ms`, cắt tỉa **`96.56%`** (nhanh hơn Python `24.8x` ở `p50`). |
 | Snippet tô sáng an toàn XSS (F3) | `vn_ranker/snippet.py` | **Xong.** Cửa sổ trượt 200–300 ký tự, hỗ trợ có dấu / không dấu / dấu cũ-mới / `fuzzy_terms`, escape HTML chống XSS. |
-| Dịch vụ HTTP nội bộ cho TV4 | `vn_ranker/service.py`, `tests/test_service.py` | **Xong.** Stdlib `ThreadingHTTPServer` (`127.0.0.1:8001`), nạp cache `1.65 s`. **WAND (20 truy vấn):** `p50=5.08 ms`, `p95=7.31 ms`, `mean=4.77 ms`, `max=8.49 ms`. **Boolean (5 truy vấn):** `p50=10.66 ms`, `mean=115.00 ms`, `max=528.03 ms` (`doanh nghiệp AND NOT thuế` trả `3.397` hits). |
+| Dịch vụ HTTP nội bộ cho TV4 | `vn_ranker/service.py`, `tests/test_service.py` | **Xong.** Stdlib `ThreadingHTTPServer` (`127.0.0.1:8001`), nạp cache `1.65 s`. **WAND (20 truy vấn):** `p50=5.08 ms`, `p95=7.31 ms`, `mean=4.77 ms`, `max=8.49 ms`. **Boolean (5 truy vấn):** `p50=10.66 ms`, `mean=115.00 ms`, `max=528.03 ms` (`doanh nghiệp AND NOT thuế` trả `3.397` hits). Hỗ trợ `titles` dạng `dict` lẫn `list`. |
+| Adapter nối tạm TV1 (`core_index/`) | `vn_ranker/tv1_adapter.py`, `tests/test_tv1_adapter.py` | **Xong.** `TV1RankedAdapter` + `TV1PostingIteratorAdapter` không import cứng `core_index/`, tự ủy quyền khi TV1 bổ sung API gốc. Đã kiểm chứng với `ViSearchIndex` thật (`eb831a0`): **9/9 PASS** (`1.204 s`, đủ 3 codec `elias_fano`/`vbyte`/`roaring`, flush/merge, `save_to_disk`/`load_from_disk`, 100 doc từ `corpus_1k.jsonl` + tombstone + `PhraseNode`). |
 | Harness đối chiếu N4 | `tests/eval_n4_ndcg.py`, `tests/test_n4_eval.py` | **Xong phần ViSearch.** 50 truy vấn `Q01..Q50` (`p50=2.50 ms`, `p95=5.21 ms`, `self nDCG@10=0.9431`). Hỗ trợ `--mode compare --build-qrels` gộp pool 2 run. Bước đối chiếu Pyserini/Lucene yêu cầu môi trường JDK 21 + `pyserini`. |
-| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **46/46 unittest PASS** (`6.700 s` trên nhánh hợp nhất, 0 fail, 0 error) + **2.000/2.000 PASS** (`759.3 ms`). |
+| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **52/52 unittest PASS** (`3 skipped` do `core_index/` chưa merge vào `dev`; `6.823 s`, 0 fail, 0 error; khi nạp `core_index/` từ `eb831a0`: `tests/test_tv1_adapter.py` **9/9 PASS** trong `1.204 s`) + **2.000/2.000 PASS** (`663.0 ms`). |
 
 ---
 
@@ -49,6 +50,20 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
      3. Cài `get_upper_bound(term, model, accent_sensitive, k1, b)` (cache và xóa cache khi `add_document()` / `delete_document()`).
      4. *Tùy chọn tăng tốc N3 (`< 30 ms`):* expose `get_flat_posting_arrays()`, `doc_lengths`, `get_tombstones_sorted()` để kích hoạt `_wand_cpp`; lưu ý `seg.positions` dạng `dict[tuple[str, int], list[int]]` sẽ tiêu tốn nhiều RAM ở quy mô 100.000 văn bản.
      5. Bổ sung unit test vào `tests/test_member1.py` (hiện đang rỗng) và mở PR từ `feat/tv1-index` vào `dev`.
+6. **Cầu nối tạm thời `vn_ranker.tv1_adapter.TV1RankedAdapter`:**
+   - Trong lúc `core_index/` chưa hoàn tất các mục 1–3 ở trên, có thể bọc trực tiếp `ViSearchIndex` để chạy ngay `wand_search()`, `hybrid_search()` (kể cả `PhraseNode`) và `vn_ranker/service.py`:
+     ```python
+     from core_index import ViSearchIndex
+     from vn_ranker import TV1RankedAdapter, hybrid_search, normalize
+
+     tv1 = ViSearchIndex(normalizer=normalize, codec="elias_fano")
+     adapter = TV1RankedAdapter(tv1, store_docs=True)
+     adapter.add_document("Luật doanh nghiệp nhà nước.", title="Văn bản 0")
+     res = hybrid_search('"doanh nghiệp" AND nhà', adapter, k=10)
+     ```
+   - Lưu ý **luôn** truyền `normalizer=vn_ranker.normalizer.normalize` cho cả `ViSearchIndex(...)` lẫn `ViSearchIndex.load_from_disk(path, normalizer=normalize)` để giữ đồng bộ dấu thanh kiểu mới; sau khi gọi trực tiếp `tv1.merge_segments()` hoặc sửa đổi trên `tv1` ngoài adapter thì gọi `adapter.sync()` để xóa cache upper bound.
+   - *Phân tích 2 mặt:* **Ưu điểm** là ghép ngay được `ViSearchIndex` mà không phải sửa `core_index/`, giữ nguyên nén Elias-Fano/VByte/Roaring và `get_positions()`, đồng thời tự động ủy quyền khi TV1 bổ sung API gốc. **Đánh đổi** là vẫn chạy Python WAND và suy `tf()` từ `get_positions()` nên chậm hơn C++17 zero-copy; ở quy mô 100.000 văn bản vẫn cần TV1 hoàn thiện các mục 1–4 ở trên để đạt N3 (`< 30 ms`).
+   - *Kết quả kiểm chứng với `eb831a0`:* `tests/test_tv1_adapter.py` đạt **9/9 PASS** (`1.204 s`), khớp tuyệt đối `exhaustive_search` và `MockRankedIndex` trên cả 3 codec (`elias_fano`, `vbyte`, `roaring`), `delta_threshold=3` + `merge_segments()`, `save_to_disk`/`load_from_disk`, và 100 văn bản thật đầu tiên từ `data/corpus_1k.jsonl` (kèm 5 tombstone, 15 truy vấn BM25 WAND và 5 truy vấn Boolean/Phrase).
 
 ### 2.2. Dành cho TV2 (`query_engine/`)
 1. **Tích hợp đã kiểm chứng:** `tests/test_integration_tv2_tv3.py` (4/4) và `vn_ranker/service.py` (`hybrid_search`) gọi trực tiếp `parse_boolean_query → optimize_ast → evaluate_ast` mà không chỉnh sửa `query_engine/`.
