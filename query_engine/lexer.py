@@ -84,9 +84,8 @@ def tokenize_query(raw_query: str) -> list[Token]:
             while i < n and (query[i].isalnum() or query[i] in ("_", "-")):
                 i += 1
             word = query[start:i]
-            upper = word.upper()
-            if upper in OPERATORS:
-                tokens.append(Token(OPERATORS[upper], upper, start))
+            if word in OPERATORS:
+                tokens.append(Token(OPERATORS[word], word, start))
             else:
                 tokens.append(Token(TokenType.TERM, word, start))
             continue
