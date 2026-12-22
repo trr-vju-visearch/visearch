@@ -1,6 +1,6 @@
 # Tổng hợp Số liệu Thực nghiệm Thành viên 3 (ViSearch)
 
-Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 (cập nhật ngày **2026-12-21**). Hướng dẫn tích hợp cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](report_handoff_tv3.md).
+Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 (cập nhật ngày **2026-12-22**). Hướng dẫn tích hợp cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](report_handoff_tv3.md).
 
 ---
 
@@ -26,11 +26,13 @@ Thu thập bằng `vn_ranker/corpus.py` theo cơ chế streaming trực tiếp `
 | `tests/test_wand_1000.py` (N2) | `MockRankedIndex` (1.000 doc, 30 tombstone, BM25/TF-IDF, `df > N/2`) | **1.000/1.000 PASS** | `2.216,8 ms` (cắt tỉa **79.5%**, chấm `239,514/1,166,116` postings) |
 | `tests/test_compact_index.py` (N2) | `CompactRankedIndex` (Python & C++17 `_wand_cpp`, có tombstone) | **1.000/1.000 PASS** | Khớp 100% với `exhaustive_search` cả 2 engine |
 | `tests/bench_wand_100k.py` | 100.000 doc thật (`corpus_100k.jsonl.gz`), 30 truy vấn đầu | **30/30 PASS** | Khớp tuyệt đối **bit-for-bit** (`-ffp-contract=off` + Shewchuk `fsum`) |
-| `tests/test_bruteforce_2000.py` (TV2) | Boolean & Phrase AST vs vét cạn | **2.000/2.000 PASS** | `759.3 ms` |
+| `tests/test_bruteforce_2000.py` (TV2) | Boolean & Phrase AST vs vét cạn | **2.000/2.000 PASS** | `671.1 ms` |
 | `tests/test_integration_tv2_tv3.py` | Tích hợp TV2 `query_engine` ↔ TV3 `vn_ranker` + snippet XSS | **4/4 PASS** | Dấu cũ/mới, không dấu, De Morgan, tombstone, fuzzy |
 | `tests/test_n4_eval.py` | Unit test harness N4 (`dcg/ndcg`, TREC I/O, export, compare, silver qrels, `--mode compare --build-qrels`) | **7/7 PASS** | Đủ 7 kịch bản kiểm thử |
-| `tests/test_service.py` | Unit test `hybrid_search`, `JsonlDocStore`, HTTP server (`/health`, `/search`, `400`/`404`) | **4/4 PASS** | Đủ 4 kịch bản kiểm thử |
-| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`) | **46/46 PASS** | `6.700 s` (nhánh hợp nhất, 0 failures, 0 errors) |
+| `tests/test_service.py` | Unit test `hybrid_search`, `BK-Tree`, `JsonlDocStore`, C++17 `rank_candidates` bit-for-bit vs Python, HTTP server (`/health`, `/search`, `400`/`404`) | **7/7 PASS** | Đủ 7 kịch bản kiểm thử |
+| `tests/test_build_cpp.py` | Unit test nhận diện trình biên dịch POSIX/Windows cho `build_cpp.py` | **6/6 PASS** | Đủ 6 kịch bản kiểm thử |
+| `tests/test_tv1_adapter.py` | Unit test `TV1RankedAdapter` & kiểm chứng `ViSearchIndex` | **6/6 PASS** (+3 skipped) | 9/9 PASS khi nạp `core_index/` |
+| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`) | **68/68 PASS** (`3 skipped`) | `7.904 s` (`71 tests ran`, 0 failures, 0 errors; `test_wand_1000` `2.148,6 ms`, cắt tỉa `79.5%`) |
 
 ---
 
@@ -49,12 +51,25 @@ Thu thập bằng `vn_ranker/corpus.py` theo cơ chế streaming trực tiếp `
 
 ### Bảng 3b — Độ trễ dịch vụ HTTP nội bộ (`vn_ranker/service.py`) trên 100.000 văn bản
 
-Đo qua loopback `127.0.0.1` (`ThreadingHTTPServer` stdlib, nạp `data/index_100k.pkl` trong **`1.65 s`**, bao gồm cả chi phí HTTP, parse JSON và trích đoạn `snippet_html` fallback `title`):
+Đo qua loopback `127.0.0.1` (`ThreadingHTTPServer` stdlib, nạp `data/index_100k.pkl` trong **`1.59 s`**, bao gồm chi phí HTTP, parse JSON và trích đoạn `snippet_html` fallback `title`). Sau khi chuyển `_rank_boolean_candidates()` sang C++17 zero-copy (`_wand_cpp.rank_candidates`, exact Shewchuk `fsum`) và gọi `gc.collect(); gc.freeze()` trong `main()` để triệt tiêu đợt quét GC Gen-1/Gen-2:
 
 | Nhóm truy vấn | Số truy vấn | `p50` (ms) | `p95` (ms) | `mean` (ms) | `max` (ms) | Ghi chú |
 | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| WAND tự do (`GET /search`) | 20 | **`5.08`** | **`7.31`** | **`4.77`** | `8.49` | Đạt xa N3 (`< 30 ms`) |
-| Boolean AST (`GET /search`) | 5 | `10.66` | `528.03` | `115.00` | `528.03` | `doanh nghiệp AND NOT thuế` (`3.397` hits) bị chậm do chấm lại BM25 bằng Python |
+| WAND tự do (`GET /search`) | 20 | **`3.69`** | **`10.45`** | **`4.02`** | `11.12` | Đạt xa N3 (`< 30 ms`) |
+| Boolean AST trước tối ưu (Python) | 5 | `10.66` | `528.03` | `115.00` | `528.03` | Spike GC + chấm lại BM25 bằng Python |
+| **Boolean AST sau tối ưu (C++17 + `gc.freeze`)** | 5 | **`6.76`** | **`7.64`** | **`5.43`** | **`7.64`** | Nhanh hơn `21.2x` ở `mean`, `69.1x` ở `max`; khớp bit-for-bit |
+
+So sánh trực tiếp `_rank_boolean_candidates()` C++17 vs Python thuần (đã `gc.freeze()`, `k=10`, BM25, khớp **7/7 bit-for-bit**):
+
+| Truy vấn Boolean | Số ứng viên (`hits`) | C++17 (ms) | Python (ms) | Tăng tốc | Tổng HTTP (ms) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `doanh nghiệp AND NOT thuế` | `3.397` | **`0.32`** | `7.38` | `22.9x` | `2.37` |
+| `luật AND thuế AND thu nhập` | `500` | **`0.11`** | `1.89` | `16.7x` | `2.83` |
+| `(hà nội OR hồ chí minh) AND giáo dục` | `1.946` | **`0.49`** | `11.80` | `23.9x` | `7.64` |
+| `việt nam AND NOT mỹ` | `11.007` | **`0.52`** | `29.46` | `56.9x` | `6.76` |
+| `NOT thuế` | `98.056` | **`0.01`** | `0.01` | — | `7.58` |
+| `việt OR nam` (rất rộng) | `43.651` | **`0.97`** | `91.85` | `94.7x` | `5.68` |
+| `của OR và OR là` (cực rộng) | `99.780` | **`3.60`** | `310.02` | `86.0x` | `20.10` |
 
 ### Bảng LaTeX sẵn dùng cho báo cáo
 
