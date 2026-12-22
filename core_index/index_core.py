@@ -1,4 +1,7 @@
+from array import array
+from collections.abc import Callable
 import json
+import math
 import os
 import struct
 import threading
@@ -8,18 +11,44 @@ from shared.interfaces import SearchIndexInterface
 
 from .bitset_ops import Bitset64
 from .elias_fano import EliasFanoList
-from .posting_iterator import ListPostingIterator, PostingIterator
+from .posting_iterator import NO_MORE_DOCS, ListPostingIterator, PostingIterator
 from .roaring_ops import SimpleRoaringBitmap
 from .set_ops import union_sorted
 from .vbyte import VByteList
 
 VALID_CODECS = ("vbyte", "elias_fano", "roaring")
+_VALID_MODELS = ("bm25", "tfidf")
 
 
 def _strip_vi_accents(text: str) -> str:
     text = text.replace("đ", "d").replace("Đ", "D")
     nfd = unicodedata.normalize("NFD", text)
     return "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+
+
+def _term_score(
+    model: str,
+    tf: int,
+    doc_len: int,
+    avgdl: float,
+    n_docs: int,
+    df: int,
+    k1: float = 1.2,
+    b: float = 0.75,
+) -> float:
+    """Khớp công thức Lucene BM25 và log TF-IDF trong vn_ranker/scoring.py."""
+    if tf <= 0 or df <= 0 or n_docs <= 0:
+        return 0.0
+    if model == "bm25":
+        safe_avgdl = avgdl if avgdl > 0.0 else 1.0
+        idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+        denom = tf + k1 * (1.0 - b + b * (doc_len / safe_avgdl))
+        return idf * (tf * (k1 + 1.0)) / denom
+    if model == "tfidf":
+        return (1.0 + math.log(tf)) * math.log(1.0 + n_docs / df)
+    raise ValueError(
+        f"Mô hình xếp hạng không hợp lệ: '{model}'. Chỉ hỗ trợ 'bm25', 'tfidf'."
+    )
 
 
 def _encode_postings(docs: list[int], codec: str):
@@ -112,45 +141,63 @@ def _read_codec(f, codec: str):
 
 
 class _KWayMergePostingIterator(PostingIterator):
-    """Hợp nhất lazy nhiều iterator nén + lọc tombstone trực tiếp, hỗ trợ skip_to."""
+    """Hợp nhất lazy nhiều iterator nén + lọc tombstone trực tiếp, hỗ trợ skip_to() và tf()."""
 
-    def __init__(self, iters: list[PostingIterator], tombstones: Bitset64) -> None:
-        self._iters = [it for it in iters if it.doc() is not None]
+    def __init__(
+        self,
+        sources: list[tuple[PostingIterator, Callable[[int], int]]],
+        tombstones: Bitset64,
+    ) -> None:
+        self._sources = [(it, fn) for it, fn in sources if it.doc() != NO_MORE_DOCS]
         self._tombstones = tombstones
-        self._cur: int | None = None
+        self._cur: int = NO_MORE_DOCS
+        self._cur_tf: int = 0
         self._advance_min()
 
-    def _advance_min(self) -> int | None:
+    def _advance_min(self) -> int:
         while True:
-            min_doc: int | None = None
-            for it in self._iters:
+            min_doc: int = NO_MORE_DOCS
+            for it, _ in self._sources:
                 d = it.doc()
-                if d is not None and (min_doc is None or d < min_doc):
+                if d < min_doc:
                     min_doc = d
-            if min_doc is None:
-                self._cur = None
-                return None
-            kept: list[PostingIterator] = []
-            for it in self._iters:
+            if min_doc == NO_MORE_DOCS:
+                self._cur = NO_MORE_DOCS
+                self._cur_tf = 0
+                return NO_MORE_DOCS
+            is_live = not self._tombstones.contains(min_doc)
+            total_tf = 0
+            kept: list[tuple[PostingIterator, Callable[[int], int]]] = []
+            for it, fn in self._sources:
                 if it.doc() == min_doc:
+                    if is_live:
+                        total_tf += fn(min_doc)
                     it.next()
-                if it.doc() is not None:
-                    kept.append(it)
-            self._iters = kept
-            if not self._tombstones.contains(min_doc):
+                if it.doc() != NO_MORE_DOCS:
+                    kept.append((it, fn))
+            self._sources = kept
+            if is_live:
                 self._cur = min_doc
+                self._cur_tf = total_tf
                 return min_doc
 
-    def doc(self) -> int | None:
+    def doc(self) -> int:
         return self._cur
 
-    def next(self) -> int | None:
-        return self._advance_min() if self._cur is not None else None
+    def tf(self) -> int:
+        if self._cur == NO_MORE_DOCS:
+            raise IndexError("PostingIterator đã kết thúc.")
+        return self._cur_tf
 
-    def skip_to(self, target: int) -> int | None:
-        if self._cur is None or self._cur >= target:
+    def next(self) -> int:
+        return self._advance_min() if self._cur != NO_MORE_DOCS else NO_MORE_DOCS
+
+    def skip_to(self, target: int) -> int:
+        if self._cur == NO_MORE_DOCS or self._cur >= target:
             return self._cur
-        self._iters = [it for it in self._iters if it.skip_to(target) is not None]
+        self._sources = [
+            (it, fn) for it, fn in self._sources if it.skip_to(target) != NO_MORE_DOCS
+        ]
         return self._advance_min()
 
 
@@ -269,15 +316,23 @@ class _SideIndex:
         return doc_terms
 
     def iter_postings(self, term: str, tombstones: Bitset64) -> PostingIterator:
-        iters: list[PostingIterator] = []
+        sources: list[tuple[PostingIterator, Callable[[int], int]]] = []
         for seg in self.segments:
             comp = seg.postings.get(term)
             if comp is not None:
-                iters.append(comp.iterator())
+                seg_pos = seg.positions
+                sources.append((
+                    comp.iterator(),
+                    lambda d, pos=seg_pos, t=term: len(pos.get((t, d), ())),
+                ))
         delta = self.delta_postings.get(term)
         if delta:
-            iters.append(ListPostingIterator(list(delta)))
-        return _KWayMergePostingIterator(iters, tombstones)
+            d_pos = self.delta_positions
+            sources.append((
+                ListPostingIterator(list(delta)),
+                lambda d, pos=d_pos, t=term: len(pos.get((t, d), ())),
+            ))
+        return _KWayMergePostingIterator(sources, tombstones)
 
     def get_positions(self, term: str, doc_id: int, tombstones: Bitset64) -> list[int]:
         if tombstones.contains(doc_id):
@@ -311,11 +366,20 @@ class ViSearchIndex(SearchIndexInterface):
 
         self._tombstones = Bitset64()
         self._active_docs: set[int] = set()
+        self._doc_lengths: array = array("I")
+        self._total_active_tokens: int = 0
+        self._ub_cache: dict[tuple[bool, str, float, float, str], float] = {}
+
         self._doc_terms_accent: dict[int, set[str]] = {}
         self._doc_terms_no_accent: dict[int, set[str]] = {}
 
         self._accent_idx = _SideIndex(codec=codec)
         self._no_accent_idx = _SideIndex(codec=codec)
+
+    @property
+    def doc_lengths(self) -> array:
+        """Mảng gọn array('I') lưu độ dài token theo doc_id (4 byte/tài liệu)."""
+        return self._doc_lengths
 
     @staticmethod
     def _default_normalize(text: str, accent_sensitive: bool = True) -> list[str]:
@@ -337,7 +401,11 @@ class ViSearchIndex(SearchIndexInterface):
             self._no_accent_idx.add_doc(doc_id, toks_no)
             self._doc_terms_accent[doc_id] = set(toks_acc)
             self._doc_terms_no_accent[doc_id] = set(toks_no)
+            doc_len = len(toks_acc)
+            self._doc_lengths.append(doc_len)
+            self._total_active_tokens += doc_len
             self._active_docs.add(doc_id)
+            self._ub_cache.clear()
             self._delta_doc_count += 1
             if self._delta_doc_count >= self._delta_threshold:
                 self.flush()
@@ -349,8 +417,14 @@ class ViSearchIndex(SearchIndexInterface):
                 return False
             self._tombstones.set(doc_id)
             self._active_docs.remove(doc_id)
+            if 0 <= doc_id < len(self._doc_lengths):
+                self._total_active_tokens = max(
+                    0, self._total_active_tokens - int(self._doc_lengths[doc_id])
+                )
+                self._doc_lengths[doc_id] = 0
             self._accent_idx.mark_deleted(self._doc_terms_accent.pop(doc_id, set()))
             self._no_accent_idx.mark_deleted(self._doc_terms_no_accent.pop(doc_id, set()))
+            self._ub_cache.clear()
             return True
 
     def flush(self) -> None:
@@ -365,6 +439,7 @@ class ViSearchIndex(SearchIndexInterface):
             self._no_accent_idx.compact_merge(self._tombstones)
             self._tombstones.clear_all()
             self._delta_doc_count = 0
+            self._ub_cache.clear()
 
     def merge_in_background(self) -> None:
         if self._bg_thread is not None and self._bg_thread.is_alive():
@@ -387,6 +462,8 @@ class ViSearchIndex(SearchIndexInterface):
                 seg.save(os.path.join(directory, f"seg_accent_{i}.bin"), self._codec)
             for i, seg in enumerate(self._no_accent_idx.segments):
                 seg.save(os.path.join(directory, f"seg_noaccent_{i}.bin"), self._codec)
+            with open(os.path.join(directory, "doc_lengths.bin"), "wb") as f:
+                f.write(self._doc_lengths.tobytes())
             meta = {
                 "codec": self._codec,
                 "delta_threshold": self._delta_threshold,
@@ -395,6 +472,8 @@ class ViSearchIndex(SearchIndexInterface):
                 "tombstones": self._tombstones.to_sorted(),
                 "n_seg_accent": len(self._accent_idx.segments),
                 "n_seg_no_accent": len(self._no_accent_idx.segments),
+                "doc_lengths_file": "doc_lengths.bin",
+                "total_active_tokens": self._total_active_tokens,
             }
             with open(os.path.join(directory, "meta.json"), "w", encoding="utf-8") as f:
                 json.dump(meta, f)
@@ -421,6 +500,26 @@ class ViSearchIndex(SearchIndexInterface):
         ]
         idx._doc_terms_accent = idx._accent_idx.rebuild_caches(idx._tombstones)
         idx._doc_terms_no_accent = idx._no_accent_idx.rebuild_caches(idx._tombstones)
+
+        dl_path = os.path.join(directory, meta.get("doc_lengths_file", "doc_lengths.bin"))
+        if os.path.exists(dl_path):
+            dl = array("I")
+            with open(dl_path, "rb") as f:
+                dl.frombytes(f.read())
+            idx._doc_lengths = dl
+        else:
+            dl = array("I", [0]) * idx._next_doc_id
+            pos_lens: dict[tuple[str, int], int] = {}
+            for seg in idx._accent_idx.segments:
+                for (tok, doc_id), plist in seg.positions.items():
+                    if not idx._tombstones.contains(doc_id) and doc_id < idx._next_doc_id:
+                        pos_lens[(tok, doc_id)] = len(plist)
+            for (_tok, doc_id), plen in pos_lens.items():
+                dl[doc_id] += plen
+            idx._doc_lengths = dl
+        idx._total_active_tokens = sum(
+            int(idx._doc_lengths[d]) for d in idx._active_docs if d < len(idx._doc_lengths)
+        )
         return idx
 
     def _side(self, accent_sensitive: bool) -> _SideIndex:
@@ -429,6 +528,58 @@ class ViSearchIndex(SearchIndexInterface):
     def get_df(self, term: str, accent_sensitive: bool = True) -> int:
         with self._lock:
             return self._side(accent_sensitive).df_cache.get(term, 0)
+
+    def get_doc_length(self, doc_id: int) -> int:
+        with self._lock:
+            if 0 <= doc_id < len(self._doc_lengths) and not self._tombstones.contains(doc_id):
+                return int(self._doc_lengths[doc_id])
+            return 0
+
+    def get_avg_doc_length(self) -> float:
+        with self._lock:
+            if not self._active_docs:
+                return 0.0
+            return self._total_active_tokens / len(self._active_docs)
+
+    def get_num_docs(self) -> int:
+        with self._lock:
+            return len(self._active_docs)
+
+    def get_upper_bound(
+        self,
+        term: str,
+        model: str = "bm25",
+        accent_sensitive: bool = True,
+        k1: float = 1.2,
+        b: float = 0.75,
+    ) -> float:
+        m = model.lower()
+        if m not in _VALID_MODELS:
+            raise ValueError(
+                f"Mô hình xếp hạng không hợp lệ: '{model}'. Chỉ hỗ trợ 'bm25', 'tfidf'."
+            )
+        with self._lock:
+            key = (accent_sensitive, m, float(k1), float(b), term)
+            cached = self._ub_cache.get(key)
+            if cached is not None:
+                return cached
+            df = self._side(accent_sensitive).df_cache.get(term, 0)
+            n_docs = len(self._active_docs)
+            if df <= 0 or n_docs <= 0:
+                self._ub_cache[key] = 0.0
+                return 0.0
+            avgdl = self._total_active_tokens / n_docs
+            it = self._side(accent_sensitive).iter_postings(term, self._tombstones)
+            max_w = 0.0
+            while (d := it.doc()) != NO_MORE_DOCS:
+                w = _term_score(
+                    m, it.tf(), int(self._doc_lengths[d]), avgdl, n_docs, df, k1=k1, b=b
+                )
+                if w > max_w:
+                    max_w = w
+                it.next()
+            self._ub_cache[key] = max_w
+            return max_w
 
     def get_posting_iterator(
         self, term: str, accent_sensitive: bool = True
@@ -440,7 +591,7 @@ class ViSearchIndex(SearchIndexInterface):
         with self._lock:
             it = self._side(accent_sensitive).iter_postings(term, self._tombstones)
             out: list[int] = []
-            while (d := it.doc()) is not None:
+            while (d := it.doc()) != NO_MORE_DOCS:
                 out.append(d)
                 it.next()
             return out
@@ -482,6 +633,13 @@ class ViSearchIndex(SearchIndexInterface):
                 "codec": self._codec,
                 "active_docs": len(self._active_docs),
                 "deleted_docs": self._tombstones.count(),
+                "total_active_tokens": self._total_active_tokens,
+                "avg_doc_length": round(
+                    self._total_active_tokens / len(self._active_docs), 4
+                )
+                if self._active_docs
+                else 0.0,
+                "doc_lengths_bytes": len(self._doc_lengths) * self._doc_lengths.itemsize,
                 "accent": side_stats(self._accent_idx),
                 "no_accent": side_stats(self._no_accent_idx),
             }
