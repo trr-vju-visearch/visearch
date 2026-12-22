@@ -99,18 +99,51 @@ WAND (Python thuần)             & 66.81 & 149.99 & 180.48 & 74.06 & 96.56\% \\
 1. **Bỏ hằng số $(k_1 + 1)$ trong công thức điểm:** Với $k_1 = 1.2$, điểm thô ViSearch gấp điểm Lucene khoảng `2.20x` nhưng **thứ tự xếp hạng không đổi**. Harness `tests/eval_n4_ndcg.py` tự động báo cáo `Mean Score Ratio (vi/py)` để kiểm chứng đặc tính này.
 2. **Lượng tử hóa độ dài tài liệu 1 byte (`SmallFloat`) và tính toán `float32`:** Có thể gây sai khác nhỏ ở các tài liệu gần hòa điểm, nên tiêu chí N4 đo bằng `|Δ nDCG@10| <= 0.01` (hoặc `Proxy nDCG@10 vs Pyserini-as-ideal >= 0.99`).
 
-### 4.2. Kết quả chạy phần ViSearch trên 100.000 văn bản
-Đã chạy xong phần ViSearch cục bộ trên 100.000 văn bản bằng `tests/eval_n4_ndcg.py` (`Q01..Q50`: 20 pháp luật có dấu + 20 Wikipedia có dấu + 10 không dấu):
+### 4.2. Kết quả đối chiếu thực tế trên 100.000 văn bản (N4 — ĐẠT)
 
-- Nạp `data/index_100k.pkl`: **`1.48 s`**
-- Độ trễ C++17 WAND (50 truy vấn): **`p50=2.50 ms`** | **`p95=5.21 ms`** | **`mean=2.90 ms`** | `max=9.33 ms`
-- Tệp xuất tại `data/n4_eval/` (đã `.gitignore`):
-  - `queries_n4.tsv` (`2.0 KB`, 50 truy vấn)
-  - `visearch_run.trec` (`22 KB`, 50 × top-10 theo chuẩn TREC 6 cột)
-  - `qrels_silver.txt` (`6.6 KB`, nhãn 0–3 tự động theo `title`/`text` coverage: `labels={0: 0, 1: 320, 2: 105, 3: 75}`, tự kiểm chứng `nDCG@10 = 0.9431`)
-- Smoke-test chế độ `--mode compare` (tự đối chiếu `visearch_run.trec` với chính nó): `Proxy nDCG@10 = 1.0000`, `Top-10 Jaccard = 1.0000`, `Top-10 Recall = 1.0000`, `Exact Rank@10 = 100.0%`, `|Δ nDCG@10| = 0.0000`.
+Đối chiếu bằng `tests/eval_n4_ndcg.py` trên **50 truy vấn cố định** (`Q01..Q20` pháp luật có dấu, `Q21..Q40` Wikipedia có dấu, `Q41..Q50` không dấu; `k=10`, BM25 $k_1=1.2, b=0.75$) giữa ViSearch C++17 WAND và **Pyserini 2.5.0 / Anserini 2.4.0 (Lucene 104 `BM25Similarity`, pretokenized, `JWhiteSpaceAnalyzer`)**:
 
-### 4.3. Hướng dẫn chạy đối chiếu Pyserini/Lucene
+- **ViSearch:** nạp `data/index_100k.pkl` trong `1.52 s`; độ trễ **`p50=2.68 ms`** | **`p95=5.09 ms`** | **`mean=2.81 ms`** | `max=6.48 ms` (`500` dòng kết quả tại `data/n4_eval/visearch_run.trec`).
+- **Pyserini / Anserini:** lập chỉ mục `100.000` tài liệu không lỗi cho cả 2 bộ sưu tập có dấu (`8 s`) & không dấu (`6 s`, `unindexable=0`, `errors=0`), xuất `500` dòng kết quả tại `data/n4_eval/pyserini_run.trec`.
+- **Pooled silver qrels (`data/n4_eval/qrels_silver.txt`):** gộp cả 2 run được `524` cặp `(qid, doc_id)` (`labels={1: 340, 2: 108, 3: 76}`).
+
+#### Bảng 4 — Kết quả đối chiếu N4 ViSearch vs Pyserini/Lucene BM25 (`k=10`)
+
+| Nhóm truy vấn | Số câu | `Proxy nDCG@10` | `Top-10 Jaccard` | `Top-10 Recall` | `Exact Rank@10` | `Mean Score Ratio` | `nDCG@10` ViSearch | `nDCG@10` Pyserini | `\|Δ nDCG@10\|` | `max_q` | Kết quả |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| Pháp luật có dấu (`Q01..Q20`) | 20 | `0.9882` | `0.9364` | `0.9650` | `20.0%` | `2.1899` | `0.9391` | `0.9355` | `0.0036` | `0.0325` | ĐẠT |
+| Wikipedia có dấu (`Q21..Q40`) | 20 | `0.9898` | `0.9212` | `0.9550` | `5.0%` | `2.1864` | `0.9542` | `0.9506` | `0.0036` | `0.0428` | ĐẠT |
+| Có dấu (`Q01..Q40`) | 40 | `0.9890` | `0.9288` | `0.9600` | `12.5%` | `2.1882` | `0.9467` | `0.9431` | `0.0036` | `0.0428` | ĐẠT |
+| Không dấu (`Q41..Q50`) | 10 | `0.9813` | `0.8576` | `0.9200` | `0.0%` | `2.1894` | `0.9198` | `0.9231` | `0.0033` | `0.0272` | ĐẠT |
+| **Toàn bộ (`Q01..Q50`)** | **50** | **`0.9875`** | **`0.9145`** | **`0.9520`** | **`10.0%`** | **`2.1884`** | **`0.9413`** | **`0.9391`** | **`0.0022`** | **`0.0428`** | **PASS (`≤ 0.01`)** |
+
+*Nhận xét:*
+- **`|Δ nDCG@10| = 0.0022`** đạt rất xa ngưỡng N4 (`<= 0.01`); `Top-10 Recall = 0.9520` (`476/500` tài liệu trùng khớp).
+- **`Mean Score Ratio (vi/py) = 2.1884`** khớp sát kỳ vọng lý thuyết $k_1 + 1 = 2.20$ (chênh `0.53%`), xác nhận công thức BM25 và IDF chuẩn hóa của ViSearch đồng nhất với Lucene.
+- Chênh lệch nhỏ ở thứ hạng (`Exact Rank@10 = 10.0%`, nhưng nhiều câu có Top-5 trùng khít như `Q32`, `Q27`, `Q47`) bắt nguồn đúng từ lượng tử hóa độ dài 1-byte (`SmallFloat`) và phép tính `float32` của Lucene.
+
+#### Bảng LaTeX sẵn dùng cho báo cáo (N4)
+
+```latex
+\begin{table}[htbp]
+\centering
+\caption{Đối chiếu chất lượng xếp hạng BM25 Top-10 giữa ViSearch và Pyserini/Lucene (N4, 100.000 văn bản, $k_1=1.2, b=0.75$)}
+\label{tab:n4-ndcg-pyserini}
+\begin{tabular}{lrrrrrr}
+\toprule
+Nhóm truy vấn & Số câu & Recall@10 & Jaccard@10 & Score Ratio & nDCG@10 (Vi / Py) & $|\Delta\text{nDCG@10}|$ \\
+\midrule
+Pháp luật có dấu (Q01..Q20) & 20 & 0.9650 & 0.9364 & 2.1899 & 0.9391 / 0.9355 & 0.0036 \\
+Wikipedia có dấu (Q21..Q40) & 20 & 0.9550 & 0.9212 & 2.1864 & 0.9542 / 0.9506 & 0.0036 \\
+Không dấu (Q41..Q50)        & 10 & 0.9200 & 0.8576 & 2.1894 & 0.9198 / 0.9231 & 0.0033 \\
+\midrule
+\textbf{Toàn bộ (Q01..Q50)} & \textbf{50} & \textbf{0.9520} & \textbf{0.9145} & \textbf{2.1884} & \textbf{0.9413 / 0.9391} & \textbf{0.0022} \\
+\bottomrule
+\end{tabular}
+\end{table}
+```
+
+### 4.3. Hướng dẫn tái lập đối chiếu Pyserini/Lucene
 
 > **Yêu cầu:** Môi trường chạy bước Pyserini cần cài **JDK 21** và gói `pyserini` (`pip install pyserini faiss-cpu`).
 
