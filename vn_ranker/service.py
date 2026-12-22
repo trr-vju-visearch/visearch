@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import heapq
 import json
 import math
@@ -81,6 +82,7 @@ def _rank_boolean_candidates(
     accent_sensitive: bool,
     k1: float,
     b: float,
+    use_cpp: bool = True,
 ) -> list[ScoredDoc]:
     """Score sorted Boolean candidate doc_ids with BM25/TF-IDF and exact fsum."""
     if not doc_ids or k <= 0:
@@ -93,6 +95,41 @@ def _rank_boolean_candidates(
         return []
     avgdl = index.get_avg_doc_length()
     counts = Counter(positive_terms)
+
+    if (
+        use_cpp
+        and _wand_cpp is not None
+        and hasattr(_wand_cpp, "rank_candidates")
+        and hasattr(index, "get_flat_posting_arrays")
+        and hasattr(index, "doc_lengths")
+    ):
+        cpp_terms: list[tuple[object, object, float, int]] = []
+        for term, q_weight in counts.items():
+            df = index.get_df(term, accent_sensitive=accent_sensitive)
+            if df <= 0:
+                continue
+            d_arr, t_arr = index.get_flat_posting_arrays(term, accent_sensitive=accent_sensitive)
+            if not d_arr:
+                continue
+            cpp_terms.append((d_arr, t_arr, float(q_weight), df))
+        if not cpp_terms:
+            return [ScoredDoc(doc_id=d, score=0.0) for d in doc_ids[:k]]
+        tombstones_arr = (
+            index.get_tombstones_sorted() if hasattr(index, "get_tombstones_sorted") else None
+        )
+        raw_results = _wand_cpp.rank_candidates(
+            doc_ids,
+            cpp_terms,
+            index.doc_lengths,
+            n_docs,
+            avgdl,
+            k,
+            model,
+            k1,
+            b,
+            tombstones_arr,
+        )
+        return [ScoredDoc(doc_id=d, score=s) for d, s in raw_results]
 
     contribs_by_doc: dict[int, list[float]] = {}
     for term, q_weight in counts.items():
@@ -394,6 +431,7 @@ def hybrid_search(
             accent_sensitive=accent_sensitive,
             k1=k1,
             b=b,
+            use_cpp=use_cpp,
         )
         eval_ms = (time.perf_counter() - t_eval0) * 1000.0
 
@@ -743,6 +781,9 @@ def main() -> None:
 
     t0 = time.perf_counter()
     index = CompactRankedIndex.load(args.cache)
+    # Freeze long-lived index containers so request allocations do not trigger ~400ms gen-1/2 GC pauses.
+    gc.collect()
+    gc.freeze()
     print(
         f"[service] loaded {args.cache} ({index.get_num_docs():,} docs) "
         f"in {time.perf_counter() - t0:.2f}s",

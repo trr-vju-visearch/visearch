@@ -11,7 +11,7 @@ Package xử lý tiếng Việt, đọc đa định dạng tài liệu, xếp h�
 | `readers.py` | Đọc `.txt` (`utf-8-sig`/`cp1258`/`latin-1`), `.pdf` (`pymupdf`), `.docx` (`python-docx`, cả bảng và ô gộp ngang). |
 | `scoring.py` | BM25 chuẩn Lucene (`k1=1.2, b=0.75`, IDF luôn dương) và TF-IDF log-scaled. |
 | `wand.py` | WAND dynamic pruning (`math.fsum`, phá hòa cố định `(-score, doc_id)`, cắt tỉa an toàn `eps=1e-12`) + `exhaustive_search`. Tự gọi đường tăng tốc C++17 khi khả dụng. |
-| `_wand_cpp.cpp`, `build_cpp.py` | Extension CPython C++17 zero-copy (`Py_buffer` trên `array('I')`, `-ffp-contract=off`, Shewchuk ExactSum khớp bit-for-bit với `math.fsum`); hỗ trợ biên dịch POSIX (`clang++`/`g++`) và Windows (`cl.exe` MSVC / MinGW `g++`), bảo vệ `NOMINMAX`. |
+| `_wand_cpp.cpp`, `build_cpp.py` | Extension CPython C++17 zero-copy (`Py_buffer` trên `array('I')`, `-ffp-contract=off`, Shewchuk ExactSum khớp bit-for-bit với `math.fsum`) tăng tốc cả WAND top-k (`wand_search`) lẫn chấm điểm ứng viên Boolean (`rank_candidates`); hỗ trợ biên dịch POSIX (`clang++`/`g++`) và Windows (`cl.exe` MSVC / MinGW `g++`), bảo vệ `NOMINMAX`. |
 | `compact_index.py` | Chỉ mục mảng phẳng `CompactRankedIndex` (non-positional, 100k docs lưu cache `index_100k.pkl` ~339 MB, load ~1.5 s). |
 | `tv1_adapter.py` | Adapter mỏng `TV1RankedAdapter` & `TV1PostingIteratorAdapter` nối `core_index.ViSearchIndex` vào `RankedIndexInterface` (không import cứng `core_index/`, tự ủy quyền khi TV1 bổ sung API gốc). |
 | `mock_ranked_index.py` | Mock index in-memory hỗ trợ cả 6 hàm TV2 (`get_positions()` đầy đủ) lẫn 5 hàm WAND TV3 + tombstone. |

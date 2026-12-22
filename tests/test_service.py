@@ -13,13 +13,16 @@ from urllib.request import Request, urlopen
 
 from query_engine.service import BooleanQueryService
 from vn_ranker.compact_index import CompactRankedIndex
+from vn_ranker.corpus import iter_corpus
 from vn_ranker.mock_ranked_index import MockRankedIndex
 from vn_ranker.service import (
     JsonlDocStore,
+    _rank_boolean_candidates,
     create_http_server,
     hybrid_search,
     is_boolean_query,
 )
+from vn_ranker.wand import _wand_cpp
 
 
 class TestHybridSearchAndService(unittest.TestCase):
@@ -304,6 +307,96 @@ class TestHybridSearchAndService(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
+
+    def test_rank_boolean_candidates_cpp_matches_python_bit_for_bit(self):
+        if _wand_cpp is None or not hasattr(_wand_cpp, "rank_candidates"):
+            self.skipTest("_wand_cpp.rank_candidates is not compiled")
+
+        corpus_path = Path("data/corpus_1k.jsonl")
+        if corpus_path.is_file():
+            records = [
+                (r["doc_id"], r.get("title", ""), r["text"])
+                for r in iter_corpus(corpus_path)
+            ][:120]
+        else:
+            base_texts = [
+                "Luật thuế thu nhập doanh nghiệp và quy định ngân sách nhà nước.",
+                "Hòa bình ổn định hợp tác phát triển kinh tế Việt Nam.",
+                "Chính sách giáo dục đại học tại Hà Nội và Hồ Chí Minh.",
+                "Thuế giá trị gia tăng và hóa đơn điện tử doanh nghiệp.",
+                "Quy định xử phạt vi phạm hành chính trong lĩnh vực giao thông.",
+                "Thị trường chứng khoán ngân hàng thương mại cổ phần Việt Nam.",
+            ]
+            records = [
+                (i, f"Tài liệu {i}", f"{base_texts[i % len(base_texts)]} " * ((i % 4) + 1))
+                for i in range(40)
+            ]
+
+        compact = CompactRankedIndex.from_documents(records, build_noacc=True)
+        for dead_id in (2, 7, 15):
+            if dead_id < compact.get_num_docs():
+                compact.delete_document(dead_id)
+
+        active_docs = compact.get_active_docs()
+        subset_docs = active_docs[::2]
+
+        cases = [
+            (["thuế", "doanh", "nghiệp"], 10, "bm25", True, 1.2, 0.75),
+            (["thuế", "thuế", "luật"], 10, "bm25", True, 1.2, 0.75),
+            (["thuế", "luật", "nhà", "nước"], 15, "bm25", True, 1.5, 0.5),
+            (["thue", "doanh", "nghiep"], 10, "bm25", False, 1.2, 0.75),
+            (["việt", "nam", "hà", "nội"], 12, "tfidf", True, 1.2, 0.75),
+            (["viet", "nam", "kinh", "te"], 12, "tfidf", False, 1.2, 0.75),
+            (["khongtontaixyz"], 5, "bm25", True, 1.2, 0.75),
+            ([], 5, "bm25", True, 1.2, 0.75),
+        ]
+        for terms, k, model, acc, k1, b in cases:
+            res_cpp = _rank_boolean_candidates(
+                subset_docs, terms, compact, k=k, model=model, accent_sensitive=acc, k1=k1, b=b, use_cpp=True
+            )
+            res_py = _rank_boolean_candidates(
+                subset_docs, terms, compact, k=k, model=model, accent_sensitive=acc, k1=k1, b=b, use_cpp=False
+            )
+            self.assertEqual(res_cpp, res_py, msg=f"Mismatch for {terms}, {model}, acc={acc}, k1={k1}, b={b}")
+
+        # Verify all-OOV positive terms return first k doc_ids with score 0.0.
+        res_oov = _rank_boolean_candidates(
+            subset_docs, ["khongtontaixyz"], compact, k=5, model="bm25", accent_sensitive=True, k1=1.2, b=0.75, use_cpp=True
+        )
+        self.assertEqual([(sd.doc_id, sd.score) for sd in res_oov], [(d, 0.0) for d in subset_docs[:5]])
+
+        # Verify end-to-end hybrid_search Boolean queries match bit-for-bit.
+        bool_queries = [
+            "việt AND nam",
+            "thuế OR luật",
+            "doanh AND NOT thuế",
+            "NOT thuế",
+        ]
+        for q in bool_queries:
+            r_cpp = hybrid_search(q, compact, k=10, use_cpp=True)
+            r_py = hybrid_search(q, compact, k=10, use_cpp=False)
+            self.assertEqual(r_cpp["status"], "ok")
+            self.assertEqual(r_cpp["mode_used"], "boolean")
+            self.assertEqual(r_cpp["doc_ids"], r_py["doc_ids"])
+            self.assertEqual(
+                [item["score"] for item in r_cpp["results"]],
+                [item["score"] for item in r_py["results"]],
+            )
+
+        # Unsorted doc_ids must raise ValueError.
+        with self.assertRaises(ValueError):
+            _wand_cpp.rank_candidates(
+                [5, 3, 1],
+                [],
+                compact.doc_lengths,
+                compact.get_num_docs(),
+                compact.get_avg_doc_length(),
+                5,
+                "bm25",
+                1.2,
+                0.75,
+                compact.get_tombstones_sorted(),
+            )
 
 
 if __name__ == "__main__":

@@ -451,9 +451,227 @@ static PyObject* py_wand_search(PyObject* /*self*/, PyObject* args) {
                          static_cast<long long>(skip_calls), static_cast<long long>(pivot_iters));
 }
 
+static PyObject* py_rank_candidates(PyObject* /*self*/, PyObject* args) {
+    PyObject* doc_ids_obj = nullptr;
+    PyObject* terms_obj = nullptr;
+    PyObject* doc_lengths_obj = nullptr;
+    Py_ssize_t n_docs = 0;
+    double avgdl = 0.0;
+    Py_ssize_t k = 10;
+    const char* model_cstr = "bm25";
+    double k1 = 1.2;
+    double b = 0.75;
+    PyObject* tombstones_obj = Py_None;
+
+    if (!PyArg_ParseTuple(
+            args,
+            "OOOndnsdd|O",
+            &doc_ids_obj,
+            &terms_obj,
+            &doc_lengths_obj,
+            &n_docs,
+            &avgdl,
+            &k,
+            &model_cstr,
+            &k1,
+            &b,
+            &tombstones_obj)) {
+        return nullptr;
+    }
+    if (k <= 0 || n_docs <= 0) {
+        return PyList_New(0);
+    }
+
+    bool is_bm25 = (std::strcmp(model_cstr, "bm25") == 0);
+    if (!is_bm25 && std::strcmp(model_cstr, "tfidf") != 0) {
+        PyErr_Format(PyExc_ValueError, "Invalid model '%s'; expected 'bm25' or 'tfidf'", model_cstr);
+        return nullptr;
+    }
+
+    BufferGuard dlens_buf;
+    if (!dlens_buf.acquire(doc_lengths_obj, "doc_lengths")) {
+        return nullptr;
+    }
+    const uint32_t* dlens = dlens_buf.data();
+    const size_t n_dlens = dlens_buf.size();
+
+    BufferGuard ts_buf;
+    const uint32_t* tombstones = nullptr;
+    size_t n_ts = 0;
+    if (tombstones_obj != nullptr && tombstones_obj != Py_None) {
+        if (!ts_buf.acquire(tombstones_obj, "tombstones")) {
+            return nullptr;
+        }
+        tombstones = ts_buf.data();
+        n_ts = ts_buf.size();
+    }
+
+    PyObject* doc_seq = PySequence_Fast(doc_ids_obj, "doc_ids must be a sequence");
+    if (doc_seq == nullptr) return nullptr;
+    const Py_ssize_t n_cands = PySequence_Fast_GET_SIZE(doc_seq);
+    if (n_cands == 0) {
+        Py_DECREF(doc_seq);
+        return PyList_New(0);
+    }
+
+    PyObject* terms_seq = PySequence_Fast(terms_obj, "terms must be a sequence");
+    if (terms_seq == nullptr) {
+        Py_DECREF(doc_seq);
+        return nullptr;
+    }
+    const Py_ssize_t n_terms = PySequence_Fast_GET_SIZE(terms_seq);
+
+    std::vector<std::unique_ptr<TermCursor>> storage;
+    storage.reserve(static_cast<size_t>(n_terms));
+    std::vector<TermCursor*> cursors;
+    cursors.reserve(static_cast<size_t>(n_terms));
+
+    const double nd = static_cast<double>(n_docs);
+    for (Py_ssize_t i = 0; i < n_terms; ++i) {
+        PyObject* item = PySequence_Fast_GET_ITEM(terms_seq, i);
+        PyObject* d_obj = nullptr;
+        PyObject* t_obj = nullptr;
+        double q_weight = 0.0;
+        long long df = 0;
+        if (!PyArg_ParseTuple(item, "OOdL", &d_obj, &t_obj, &q_weight, &df)) {
+            Py_DECREF(terms_seq);
+            Py_DECREF(doc_seq);
+            return nullptr;
+        }
+        if (df <= 0 || q_weight <= 0.0) continue;
+
+        auto cur = std::make_unique<TermCursor>();
+        if (!cur->docs_buf.acquire(d_obj, "doc_ids") || !cur->tfs_buf.acquire(t_obj, "tfs")) {
+            Py_DECREF(terms_seq);
+            Py_DECREF(doc_seq);
+            return nullptr;
+        }
+        if (cur->docs_buf.size() != cur->tfs_buf.size()) {
+            Py_DECREF(terms_seq);
+            Py_DECREF(doc_seq);
+            PyErr_SetString(PyExc_ValueError, "doc_ids and tfs buffers must have identical length");
+            return nullptr;
+        }
+        cur->doc_ids = cur->docs_buf.data();
+        cur->tfs = cur->tfs_buf.data();
+        cur->len = cur->docs_buf.size();
+        cur->q_weight = q_weight;
+        cur->df = df;
+        const double dfd = static_cast<double>(df);
+        cur->idf = is_bm25 ? std::log(1.0 + (nd - dfd + 0.5) / (dfd + 0.5))
+                           : std::log(1.0 + nd / dfd);
+        cur->skip_deleted(tombstones, n_ts);
+        cur->sync_doc();
+        if (cur->cur_doc == NO_MORE_DOCS) continue;
+
+        cursors.push_back(cur.get());
+        storage.push_back(std::move(cur));
+    }
+    Py_DECREF(terms_seq);
+
+    const double safe_avgdl = (avgdl > 0.0) ? avgdl : 1.0;
+    const double one_minus_b = 1.0 - b;
+    const double k1_p1 = k1 + 1.0;
+    const size_t k_usize = static_cast<size_t>(k);
+
+    std::vector<HeapEntry> heap;
+    heap.reserve(k_usize + 1);
+    HeapEntry cmp{};
+    ExactSum fsum;
+    uint64_t prev_doc = 0;
+
+    for (Py_ssize_t i = 0; i < n_cands; ++i) {
+        PyObject* item = PySequence_Fast_GET_ITEM(doc_seq, i);
+        unsigned long long raw_id = PyLong_AsUnsignedLongLong(item);
+        if (raw_id == static_cast<unsigned long long>(-1) && PyErr_Occurred()) {
+            Py_DECREF(doc_seq);
+            return nullptr;
+        }
+        const uint64_t doc_id = static_cast<uint64_t>(raw_id);
+        if (i > 0 && doc_id < prev_doc) {
+            Py_DECREF(doc_seq);
+            PyErr_SetString(PyExc_ValueError, "doc_ids must be sorted in non-decreasing order");
+            return nullptr;
+        }
+        prev_doc = doc_id;
+
+        if (cursors.empty() && heap.size() >= k_usize && !is_better(0.0, doc_id, heap[0])) {
+            break;
+        }
+
+        double score = 0.0;
+        if (!cursors.empty()) {
+            const uint32_t doc_len = (doc_id < n_dlens) ? dlens[doc_id] : 0;
+            const double doc_len_ratio = static_cast<double>(doc_len) / safe_avgdl;
+            fsum.clear();
+            bool any_exhausted = false;
+
+            for (TermCursor* cur : cursors) {
+                if (cur->cur_doc < doc_id) {
+                    cur->skip_to(doc_id, tombstones, n_ts);
+                }
+                if (cur->cur_doc == doc_id) {
+                    const uint32_t tf = cur->tfs[cur->idx];
+                    if (tf > 0) {
+                        const double tfd = static_cast<double>(tf);
+                        double w = 0.0;
+                        if (is_bm25) {
+                            const double denom = tfd + k1 * (one_minus_b + b * doc_len_ratio);
+                            w = cur->q_weight * (cur->idf * (tfd * k1_p1) / denom);
+                        } else {
+                            w = cur->q_weight * ((1.0 + std::log(tfd)) * cur->idf);
+                        }
+                        if (w > 0.0) {
+                            fsum.add(w);
+                        }
+                    }
+                }
+                if (cur->cur_doc == NO_MORE_DOCS) {
+                    any_exhausted = true;
+                }
+            }
+            if (any_exhausted) {
+                size_t write = 0;
+                for (size_t j = 0; j < cursors.size(); ++j) {
+                    if (cursors[j]->cur_doc != NO_MORE_DOCS) {
+                        cursors[write++] = cursors[j];
+                    }
+                }
+                cursors.resize(write);
+            }
+            score = fsum.value();
+        }
+
+        if (heap.size() < k_usize) {
+            heap.push_back(HeapEntry{score, doc_id});
+            std::push_heap(heap.begin(), heap.end(), cmp);
+        } else if (is_better(score, doc_id, heap[0])) {
+            std::pop_heap(heap.begin(), heap.end(), cmp);
+            heap.back() = HeapEntry{score, doc_id};
+            std::push_heap(heap.begin(), heap.end(), cmp);
+        }
+    }
+    Py_DECREF(doc_seq);
+
+    std::sort(heap.begin(), heap.end(), cmp);
+    PyObject* results = PyList_New(static_cast<Py_ssize_t>(heap.size()));
+    if (results == nullptr) return nullptr;
+    for (size_t i = 0; i < heap.size(); ++i) {
+        PyObject* tup = Py_BuildValue("(Kd)", static_cast<unsigned long long>(heap[i].doc_id), heap[i].score);
+        if (tup == nullptr) {
+            Py_DECREF(results);
+            return nullptr;
+        }
+        PyList_SET_ITEM(results, static_cast<Py_ssize_t>(i), tup);
+    }
+    return results;
+}
+
 static PyMethodDef WandMethods[] = {
     {"wand_search", py_wand_search, METH_VARARGS,
      "Execute zero-copy C++17 WAND top-k search with exact Shewchuk fsum."},
+    {"rank_candidates", py_rank_candidates, METH_VARARGS,
+     "Score sorted candidate doc_ids with BM25/TF-IDF using zero-copy buffers and exact Shewchuk fsum."},
     {nullptr, nullptr, 0, nullptr},
 };
 
