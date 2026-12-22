@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
+from query_engine.bk_tree import expand_ast_fuzzy
 from query_engine.evaluator import evaluate_ast
 from query_engine.lexer import QuerySyntaxError
 from query_engine.optimizer import optimize_ast
@@ -29,6 +30,7 @@ from query_engine.parser import (
     TermNode,
     parse_boolean_query,
 )
+from query_engine.service import BooleanQueryService
 
 from .compact_index import CompactRankedIndex
 from .interfaces import NO_MORE_DOCS, RankedIndexInterface
@@ -181,11 +183,39 @@ class JsonlDocStore:
         self.close()
 
 
+def _ast_has_oov_term(
+    node: ASTNode, index: RankedIndexInterface, accent_sensitive: bool
+) -> bool:
+    """Return True if any term in node has df == 0 so BK-Tree is built lazily only when needed."""
+    if isinstance(node, TermNode):
+        return index.get_df(node.term, accent_sensitive=accent_sensitive) == 0
+    if isinstance(node, PhraseNode):
+        return any(
+            index.get_df(t, accent_sensitive=accent_sensitive) == 0 for t in node.terms
+        )
+    if isinstance(node, NotNode):
+        return _ast_has_oov_term(node.child, index, accent_sensitive)
+    if isinstance(node, (AndNode, OrNode)):
+        return any(_ast_has_oov_term(c, index, accent_sensitive) for c in node.children)
+    return False
+
+
+def _merge_unique_terms(base: list[str], extra: list[str]) -> list[str]:
+    seen = set(base)
+    out = list(base)
+    for term in extra:
+        if term not in seen:
+            seen.add(term)
+            out.append(term)
+    return out
+
+
 def _error_response(
     error_message: str,
     *,
     mode_used: str | None = None,
     spell_corrections: dict[str, list[str]] | None = None,
+    fuzzy_terms: list[str] | None = None,
     parse_ms: float = 0.0,
     total_ms: float = 0.0,
 ) -> dict[str, Any]:
@@ -197,6 +227,7 @@ def _error_response(
         "total_hits": 0,
         "results": [],
         "spell_corrections": dict(spell_corrections or {}),
+        "fuzzy_terms": list(fuzzy_terms or []),
         "ast_raw": None,
         "ast_optimized": None,
         "metrics": {
@@ -220,38 +251,54 @@ def hybrid_search(
     accent_sensitive: bool = True,
     k1: float = 1.2,
     b: float = 0.75,
-    fuzzy_terms: set[str] | None = None,
+    fuzzy_terms: set[str] | list[str] | None = None,
     spell_corrections: dict[str, list[str]] | None = None,
+    boolean_service: BooleanQueryService | None = None,
+    enable_fuzzy: bool = True,
+    max_fuzzy_dist: int = 2,
+    top_k_fuzzy: int = 3,
+    _bktree_lock: threading.Lock | None = None,
     doc_text_getter: Callable[[int], str] | None = None,
     doc_title_getter: Callable[[int], str] | None = None,
     use_cpp: bool = True,
 ) -> dict[str, Any]:
-    """Execute free-text WAND or Boolean AST + BM25/TF-IDF + XSS-safe snippets."""
+    """Execute free-text WAND or Boolean AST + BK-Tree fuzzy + BM25/TF-IDF + XSS-safe snippets."""
     t_total0 = time.perf_counter()
+    merged_spell: dict[str, list[str]] = dict(spell_corrections or {})
+    if fuzzy_terms is None:
+        merged_fuzzy: list[str] = []
+    elif isinstance(fuzzy_terms, list):
+        merged_fuzzy = _merge_unique_terms([], fuzzy_terms)
+    else:
+        merged_fuzzy = sorted(fuzzy_terms)
 
     if not isinstance(raw_query, str) or not raw_query.strip():
         return _error_response(
             "Truy vấn không được để trống.",
-            spell_corrections=spell_corrections,
+            spell_corrections=merged_spell,
+            fuzzy_terms=merged_fuzzy,
             total_ms=(time.perf_counter() - t_total0) * 1000.0,
         )
     if isinstance(k, bool) or not isinstance(k, int) or k < 1 or k > 1000:
         return _error_response(
             "Tham số k phải là số nguyên trong khoảng [1, 1000].",
-            spell_corrections=spell_corrections,
+            spell_corrections=merged_spell,
+            fuzzy_terms=merged_fuzzy,
             total_ms=(time.perf_counter() - t_total0) * 1000.0,
         )
     if mode not in _VALID_MODES:
         return _error_response(
             f"Tham số mode không hợp lệ: '{mode}'. Chỉ hỗ trợ: {', '.join(_VALID_MODES)}.",
-            spell_corrections=spell_corrections,
+            spell_corrections=merged_spell,
+            fuzzy_terms=merged_fuzzy,
             total_ms=(time.perf_counter() - t_total0) * 1000.0,
         )
     m = model.lower() if isinstance(model, str) else ""
     if m not in _VALID_MODELS:
         return _error_response(
             f"Mô hình xếp hạng không hợp lệ: '{model}'. Chỉ hỗ trợ: {', '.join(_VALID_MODELS)}.",
-            spell_corrections=spell_corrections,
+            spell_corrections=merged_spell,
+            fuzzy_terms=merged_fuzzy,
             total_ms=(time.perf_counter() - t_total0) * 1000.0,
         )
 
@@ -279,6 +326,7 @@ def hybrid_search(
 
     use_boolean = (mode == "boolean") or (mode == "auto" and is_boolean_query(raw_query))
     parse_ms = 0.0
+    fuzzy_expand_ms = 0.0
     optimize_ms = 0.0
     eval_ms = 0.0
     snippet_ms = 0.0
@@ -298,14 +346,40 @@ def hybrid_search(
             return _error_response(
                 str(exc),
                 mode_used=mode_used,
-                spell_corrections=spell_corrections,
+                spell_corrections=merged_spell,
+                fuzzy_terms=merged_fuzzy,
                 parse_ms=parse_ms,
                 total_ms=(time.perf_counter() - t_total0) * 1000.0,
             )
         parse_ms = (time.perf_counter() - t_parse0) * 1000.0
 
+        ast_to_opt = ast_raw_node
+        if (
+            boolean_service is not None
+            and enable_fuzzy
+            and _ast_has_oov_term(ast_raw_node, index, accent_sensitive)
+        ):
+            t_fz0 = time.perf_counter()
+            if _bktree_lock is not None:
+                with _bktree_lock:
+                    bk_tree = boolean_service.get_bktree(accent_sensitive=accent_sensitive)
+            else:
+                bk_tree = boolean_service.get_bktree(accent_sensitive=accent_sensitive)
+            ast_to_opt, auto_corr = expand_ast_fuzzy(
+                ast_raw_node,
+                index,
+                bk_tree,
+                accent_sensitive=accent_sensitive,
+                max_dist=max_fuzzy_dist,
+                top_k=top_k_fuzzy,
+            )
+            fuzzy_expand_ms = (time.perf_counter() - t_fz0) * 1000.0
+            for src_term, cands in auto_corr.items():
+                merged_spell.setdefault(src_term, cands)
+                merged_fuzzy = _merge_unique_terms(merged_fuzzy, cands)
+
         t_opt0 = time.perf_counter()
-        ast_opt_node = optimize_ast(ast_raw_node, index, accent_sensitive=accent_sensitive)
+        ast_opt_node = optimize_ast(ast_to_opt, index, accent_sensitive=accent_sensitive)
         optimize_ms = (time.perf_counter() - t_opt0) * 1000.0
 
         t_eval0 = time.perf_counter()
@@ -329,13 +403,43 @@ def hybrid_search(
     else:
         mode_used = "wand"
         t_parse0 = time.perf_counter()
-        highlight_terms = normalize(raw_query, accent_sensitive=accent_sensitive)
+        raw_tokens = normalize(raw_query, accent_sensitive=accent_sensitive)
         parse_ms = (time.perf_counter() - t_parse0) * 1000.0
 
+        wand_terms = list(raw_tokens)
+        highlight_terms = list(raw_tokens)
+        if (
+            boolean_service is not None
+            and enable_fuzzy
+            and any(index.get_df(t, accent_sensitive=accent_sensitive) == 0 for t in raw_tokens)
+        ):
+            t_fz0 = time.perf_counter()
+            if _bktree_lock is not None:
+                with _bktree_lock:
+                    boolean_service.get_bktree(accent_sensitive=accent_sensitive)
+            auto_corr, auto_fuzzy, _ = boolean_service.suggest_for_free_query(
+                raw_query,
+                accent_sensitive=accent_sensitive,
+                max_dist=max_fuzzy_dist,
+                top_k=top_k_fuzzy,
+            )
+            fuzzy_expand_ms = (time.perf_counter() - t_fz0) * 1000.0
+            for src_term, cands in auto_corr.items():
+                merged_spell.setdefault(src_term, cands)
+            merged_fuzzy = _merge_unique_terms(merged_fuzzy, auto_fuzzy)
+            if auto_corr:
+                expanded_wand: list[str] = []
+                for tok in raw_tokens:
+                    if tok in auto_corr:
+                        expanded_wand.extend(auto_corr[tok])
+                    else:
+                        expanded_wand.append(tok)
+                wand_terms = expanded_wand
+
         t_eval0 = time.perf_counter()
-        if highlight_terms:
+        if wand_terms:
             scored = wand_search(
-                highlight_terms,
+                wand_terms,
                 index,
                 k=k,
                 model=m,
@@ -349,6 +453,7 @@ def hybrid_search(
         eval_ms = (time.perf_counter() - t_eval0) * 1000.0
         total_hits = len(scored)
 
+    fuzzy_terms_set = set(merged_fuzzy) if merged_fuzzy else None
     t_snip0 = time.perf_counter()
     results: list[dict[str, Any]] = []
     for sd in scored:
@@ -358,7 +463,7 @@ def hybrid_search(
             text,
             query_terms=highlight_terms,
             accent_sensitive=accent_sensitive,
-            fuzzy_terms=fuzzy_terms,
+            fuzzy_terms=fuzzy_terms_set,
         )
         results.append(
             {
@@ -378,12 +483,13 @@ def hybrid_search(
         "doc_ids": [sd.doc_id for sd in scored],
         "total_hits": total_hits,
         "results": results,
-        "spell_corrections": dict(spell_corrections or {}),
+        "spell_corrections": merged_spell,
+        "fuzzy_terms": merged_fuzzy,
         "ast_raw": ast_raw_dict,
         "ast_optimized": ast_opt_dict,
         "metrics": {
             "parse_ms": round(parse_ms, 4),
-            "fuzzy_expand_ms": 0.0,
+            "fuzzy_expand_ms": round(fuzzy_expand_ms, 4),
             "optimize_ms": round(optimize_ms, 4),
             "eval_ms": round(eval_ms, 4),
             "snippet_ms": round(snippet_ms, 4),
@@ -408,6 +514,9 @@ def create_http_server(
     port: int = 8001,
     doc_text_getter: Callable[[int], str] | None = None,
     doc_title_getter: Callable[[int], str] | None = None,
+    boolean_service: BooleanQueryService | None = None,
+    enable_fuzzy: bool = True,
+    bktree_min_df: int | None = None,
     use_cpp: bool = True,
     quiet: bool = False,
 ) -> ThreadingHTTPServer:
@@ -415,6 +524,17 @@ def create_http_server(
     cpp_enabled = bool(
         use_cpp and _wand_cpp is not None and hasattr(index, "get_flat_posting_arrays")
     )
+    active_boolean_service: BooleanQueryService | None = boolean_service
+    if enable_fuzzy and active_boolean_service is None:
+        min_df = (
+            bktree_min_df
+            if bktree_min_df is not None
+            else (5 if index.get_num_docs() >= 10000 else 1)
+        )
+        active_boolean_service = BooleanQueryService(
+            index, bktree_min_df=min_df, eager_build_bktree=False
+        )
+    bktree_lock = threading.Lock()
 
     class _ViSearchHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -450,6 +570,7 @@ def create_http_server(
                         "num_docs": index.get_num_docs(),
                         "avg_doc_length": index.get_avg_doc_length(),
                         "cpp_wand_enabled": cpp_enabled,
+                        "fuzzy_enabled": bool(enable_fuzzy and active_boolean_service is not None),
                     },
                 )
                 return
@@ -461,9 +582,11 @@ def create_http_server(
                 mode = qs.get("mode", ["auto"])[0]
                 model = qs.get("model", ["bm25"])[0]
                 raw_acc = qs.get("accent", ["1"])[0]
+                raw_fuzzy_flag = qs.get("fuzzy", ["1"])[0]
                 try:
                     k_val = int(raw_k)
                     accent_val = _parse_bool_param(raw_acc, default=True)
+                    fuzzy_flag = _parse_bool_param(raw_fuzzy_flag, default=True)
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_response(str(exc)))
                     return
@@ -475,6 +598,9 @@ def create_http_server(
                     mode=mode,
                     model=model,
                     accent_sensitive=accent_val,
+                    boolean_service=active_boolean_service,
+                    enable_fuzzy=bool(enable_fuzzy and fuzzy_flag),
+                    _bktree_lock=bktree_lock,
                     doc_text_getter=doc_text_getter,
                     doc_title_getter=doc_title_getter,
                     use_cpp=use_cpp,
@@ -535,6 +661,7 @@ def create_http_server(
             mode = data.get("mode", "auto")
             model = data.get("model", "bm25")
             accent_val = data.get("accent_sensitive", True)
+            req_enable_fuzzy = data.get("enable_fuzzy", True)
             raw_fuzzy = data.get("fuzzy_terms")
             raw_spell = data.get("spell_corrections")
 
@@ -544,7 +671,13 @@ def create_http_server(
                     _error_response("accent_sensitive phải là kiểu boolean."),
                 )
                 return
-            fuzzy_set: set[str] | None = None
+            if not isinstance(req_enable_fuzzy, bool):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    _error_response("enable_fuzzy phải là kiểu boolean."),
+                )
+                return
+            fuzzy_list: list[str] | None = None
             if raw_fuzzy is not None:
                 if not isinstance(raw_fuzzy, list) or not all(isinstance(x, str) for x in raw_fuzzy):
                     self._send_json(
@@ -552,7 +685,7 @@ def create_http_server(
                         _error_response("fuzzy_terms phải là danh sách chuỗi."),
                     )
                     return
-                fuzzy_set = set(raw_fuzzy)
+                fuzzy_list = raw_fuzzy
             spell_map: dict[str, list[str]] | None = None
             if raw_spell is not None:
                 if not isinstance(raw_spell, dict) or not all(
@@ -575,8 +708,11 @@ def create_http_server(
                 mode=mode,
                 model=model,
                 accent_sensitive=accent_val,
-                fuzzy_terms=fuzzy_set,
+                fuzzy_terms=fuzzy_list,
                 spell_corrections=spell_map,
+                boolean_service=active_boolean_service,
+                enable_fuzzy=bool(enable_fuzzy and req_enable_fuzzy),
+                _bktree_lock=bktree_lock,
                 doc_text_getter=doc_text_getter,
                 doc_title_getter=doc_title_getter,
                 use_cpp=use_cpp,
@@ -600,6 +736,8 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--no-cpp", action="store_true")
+    parser.add_argument("--no-fuzzy", action="store_true")
+    parser.add_argument("--bktree-min-df", type=int, default=None)
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
 
@@ -633,6 +771,8 @@ def main() -> None:
         port=args.port,
         doc_text_getter=doc_text_getter,
         doc_title_getter=doc_title_getter,
+        enable_fuzzy=not args.no_fuzzy,
+        bktree_min_df=args.bktree_min_df,
         use_cpp=not args.no_cpp,
         quiet=args.quiet,
     )

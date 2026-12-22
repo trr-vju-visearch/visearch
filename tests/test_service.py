@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from query_engine.service import BooleanQueryService
 from vn_ranker.compact_index import CompactRankedIndex
 from vn_ranker.mock_ranked_index import MockRankedIndex
 from vn_ranker.service import (
@@ -196,6 +197,109 @@ class TestHybridSearchAndService(unittest.TestCase):
             with self.assertRaises(HTTPError) as ctx:
                 urlopen(f"{base}/unknown", timeout=5)
             self.assertEqual(ctx.exception.code, 404)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_hybrid_search_bktree_fuzzy_wand_and_boolean(self):
+        svc = BooleanQueryService(self.mock, eager_build_bktree=False)
+
+        # Free-text WAND query with typo "thuếe" -> corrects to "thuế" and highlights it.
+        res_wand = hybrid_search(
+            "thuếe doanh nghiệp",
+            self.mock,
+            k=5,
+            accent_sensitive=True,
+            boolean_service=svc,
+        )
+        self.assertEqual(res_wand["status"], "ok")
+        self.assertEqual(res_wand["mode_used"], "wand")
+        self.assertIn("thuếe", res_wand["spell_corrections"])
+        self.assertIn("thuế", res_wand["spell_corrections"]["thuếe"])
+        self.assertIn("thuế", res_wand["fuzzy_terms"])
+        self.assertGreaterEqual(res_wand["metrics"]["fuzzy_expand_ms"], 0.0)
+        self.assertEqual(res_wand["doc_ids"][0], 1)
+        self.assertIn("<mark>thuế</mark>", res_wand["results"][0]["snippet_html"])
+
+        # Boolean query with typo "thuếe" + phrase "ngân sách" -> matches doc 2.
+        res_bool = hybrid_search(
+            'thuếe AND "ngân sách"',
+            self.mock,
+            k=5,
+            accent_sensitive=True,
+            boolean_service=svc,
+        )
+        self.assertEqual(res_bool["status"], "ok")
+        self.assertEqual(res_bool["mode_used"], "boolean")
+        self.assertIn("thuếe", res_bool["spell_corrections"])
+        self.assertIn("thuế", res_bool["fuzzy_terms"])
+        self.assertEqual(res_bool["doc_ids"], [2])
+        self.assertIn("<mark>thuế</mark>", res_bool["results"][0]["snippet_html"])
+
+        # Explicit enable_fuzzy=False disables BK-Tree correction.
+        res_no_fuzzy = hybrid_search(
+            'thuếe AND "ngân sách"',
+            self.mock,
+            k=5,
+            accent_sensitive=True,
+            boolean_service=svc,
+            enable_fuzzy=False,
+        )
+        self.assertEqual(res_no_fuzzy["status"], "ok")
+        self.assertEqual(res_no_fuzzy["doc_ids"], [])
+        self.assertEqual(res_no_fuzzy["spell_corrections"], {})
+        self.assertEqual(res_no_fuzzy["fuzzy_terms"], [])
+
+    def test_http_server_bktree_fuzzy_health_and_search(self):
+        server = create_http_server(
+            self.mock, host="127.0.0.1", port=0, enable_fuzzy=True, quiet=True
+        )
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            with urlopen(f"{base}/health", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                health = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(health["fuzzy_enabled"])
+
+            qs = urlencode({"q": "thuếe doanh nghiệp", "k": "5", "accent": "1"})
+            with urlopen(f"{base}/search?{qs}", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(data["mode_used"], "wand")
+                self.assertIn("thuếe", data["spell_corrections"])
+                self.assertIn("thuế", data["fuzzy_terms"])
+                self.assertEqual(data["doc_ids"][0], 1)
+
+            qs_off = urlencode({"q": 'thuếe AND "ngân sách"', "fuzzy": "0"})
+            with urlopen(f"{base}/search?{qs_off}", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(data["doc_ids"], [])
+                self.assertEqual(data["fuzzy_terms"], [])
+
+            payload = json.dumps(
+                {
+                    "query": 'thuếe AND "ngân sách"',
+                    "k": 5,
+                    "enable_fuzzy": False,
+                },
+                ensure_ascii=False,
+            ).encode("utf-8")
+            req = Request(
+                f"{base}/search",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(data["doc_ids"], [])
+                self.assertEqual(data["spell_corrections"], {})
         finally:
             server.shutdown()
             server.server_close()
