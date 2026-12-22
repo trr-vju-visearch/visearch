@@ -1,11 +1,21 @@
 {
   "status": "ok",
   "error": null,
+  "mode_used": "boolean",
   "doc_ids": [2, 3],
   "total_hits": 2,
   "spell_corrections": {
-    "nghi dinh": ["nghị định"]
+    "nghi": ["nghị"]
   },
+  "fuzzy_terms": ["nghị"],
+  "results": [
+    {
+      "doc_id": 3,
+      "title": "Thông tư quản lý ngân sách nhà nước và thuế",
+      "score": 12.45,
+      "snippet_html": "Bộ Tài chính ban hành thông tư hướng dẫn quản lý <mark>ngân sách</mark> nhà nước và <mark>thuế</mark>."
+    }
+  ],
   "ast_raw": {
     "type": "NOT",
     "label": "NOT",
@@ -47,9 +57,10 @@
   },
   "metrics": {
     "parse_ms": 0.35,
-    "fuzzy_expand_ms": 0.0,
+    "fuzzy_expand_ms": 0.18,
     "optimize_ms": 0.12,
     "eval_ms": 1.48,
-    "total_ms": 1.95
+    "snippet_ms": 0.15,
+    "total_ms": 2.28
   }
 }

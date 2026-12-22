@@ -3,6 +3,11 @@ import unicodedata
 from collections import defaultdict
 from shared.interfaces import SearchIndexInterface
 
+try:
+    from vn_ranker.normalizer import normalize as _vn_normalize
+except ImportError:
+    _vn_normalize = None
+
 SAMPLE_DOCS: dict[int, str] = {
     1: "Nghị định của Chính phủ quy định chi tiết luật thuế thu nhập doanh nghiệp.",
     2: "Quốc hội thông qua nghị quyết về dự toán ngân sách nhà nước năm 2026.",
@@ -36,6 +41,8 @@ class MockIndex(SearchIndexInterface):
             self.add_document(doc_id, content)
 
     def normalize(self, text: str, accent_sensitive: bool = True) -> list[str]:
+        if _vn_normalize is not None:
+            return _vn_normalize(text, accent_sensitive=accent_sensitive)
         text = unicodedata.normalize("NFC", text).lower()
         if not accent_sensitive:
             text = strip_vietnamese_accents(text)
