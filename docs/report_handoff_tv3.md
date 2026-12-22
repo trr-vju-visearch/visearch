@@ -22,7 +22,7 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 | Snippet tô sáng an toàn XSS (F3) | `vn_ranker/snippet.py` | **Xong.** Cửa sổ trượt 200–300 ký tự, hỗ trợ có dấu / không dấu / dấu cũ-mới / `fuzzy_terms`, escape HTML chống XSS. |
 | Dịch vụ HTTP nội bộ cho TV4 | `vn_ranker/service.py`, `tests/test_service.py` | **Xong.** Stdlib `ThreadingHTTPServer` (`127.0.0.1:8001`), nạp cache `1.59 s` + `gc.freeze()`, tích hợp lazy `BooleanQueryService` + `BK-Tree` (`fuzzy_terms`, `GET fuzzy=1|0`, `POST enable_fuzzy`, `--no-fuzzy`, `--bktree-min-df`, `GET /health` trả `fuzzy_enabled`), chấm ứng viên Boolean qua C++17 `_wand_cpp.rank_candidates`. **WAND (20 truy vấn):** `p50=3.69 ms`, `p95=10.45 ms`, `mean=4.02 ms`, `max=11.12 ms`. **Boolean (5 truy vấn):** `p50=6.76 ms`, `p95=7.64 ms`, `mean=5.43 ms`, `max=7.64 ms` (truy vấn cực rộng `của OR và OR là` `99.780` hits: `20.10 ms`). Hỗ trợ `titles` dạng `dict` lẫn `list`. |
 | Adapter nối tạm TV1 (`core_index/`) | `vn_ranker/tv1_adapter.py`, `tests/test_tv1_adapter.py` | **Xong.** `TV1RankedAdapter` + `TV1PostingIteratorAdapter` không import cứng `core_index/`, tự ủy quyền khi TV1 bổ sung API gốc. Đã kiểm chứng với `ViSearchIndex` thật (`eb831a0`): **9/9 PASS** (`1.204 s`, đủ 3 codec `elias_fano`/`vbyte`/`roaring`, flush/merge, `save_to_disk`/`load_from_disk`, 100 doc từ `corpus_1k.jsonl` + tombstone + `PhraseNode`). |
-| Harness đối chiếu N4 | `tests/eval_n4_ndcg.py`, `tests/test_n4_eval.py` | **Xong phần ViSearch.** 50 truy vấn `Q01..Q50` (`p50=2.50 ms`, `p95=5.21 ms`, `self nDCG@10=0.9431`). Hỗ trợ `--mode compare --build-qrels` gộp pool 2 run. Bước đối chiếu Pyserini/Lucene yêu cầu môi trường JDK 21 + `pyserini`. |
+| Harness đối chiếu N4 | `tests/eval_n4_ndcg.py`, `tests/test_n4_eval.py` | **ĐẠT (PASS).** 50 truy vấn `Q01..Q50` (100k docs, ViSearch `p50=2.68 ms` / `p95=5.09 ms` vs Pyserini 2.5.0 / Anserini 2.4.0 Lucene BM25): **`\|Δ nDCG@10\| = 0.0022`** (ngưỡng `≤ 0.01`; `ViSearch=0.9413`, `Pyserini=0.9391` trên `524` pooled silver qrels), `Proxy nDCG@10=0.9875`, `Top-10 Recall=0.9520`, `Top-10 Jaccard=0.9145`, `Mean Score Ratio=2.1884` (kỳ vọng `≈ 2.20`). |
 | Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **68/68 unittest PASS** (`3 skipped` do `core_index/` chưa merge vào `dev`; `71 tests ran` trong `7.904 s`, 0 fail, 0 error; khi nạp `core_index/` từ `eb831a0`: `tests/test_tv1_adapter.py` **9/9 PASS** trong `1.204 s`) + **2.000/2.000 PASS** (`671.1 ms`). |
 
 ---
@@ -142,12 +142,10 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 
 ## 3. Hạng mục tích hợp tiếp theo
 
-1. **Hoàn tất đối chiếu N4 với Pyserini/Lucene** (yêu cầu môi trường có **JDK 21** và `pyserini`):
+1. **Đối chiếu N4 với Pyserini/Lucene:** **Đã hoàn tất & ĐẠT (`|Δ nDCG@10| = 0.0022 ≤ 0.01`)** — xem bảng số liệu đầy đủ và LaTeX tại [`docs/report_tv3_experiments.md`](report_tv3_experiments.md). Lệnh tái lập:
    ```bash
    pip install pyserini faiss-cpu
-   # Cách 1: chạy riêng Pyserini rồi gộp pool qrels với visearch_run.trec sẵn có
    python tests/eval_n4_ndcg.py --mode pyserini --corpus data/corpus_100k.jsonl.gz --out-dir data/n4_eval --threads 4
    python tests/eval_n4_ndcg.py --mode compare --corpus data/corpus_100k.jsonl.gz --out-dir data/n4_eval --build-qrels
    ```
-   Chi tiết cách chạy trọn gói `--mode all` xem tại [`docs/report_tv3_experiments.md`](report_tv3_experiments.md).
-2. **Ghép toàn hệ thống:** Kết nối `core_index/` (TV1 + `get_positions()` / checklist mục 2.1) và route search phía NestJS (TV4). Phần `BK-Tree` + `BooleanQueryService` của TV2 đã được nối vào `vn_ranker/service.py`.
+2. **Ghép toàn hệ thống:** Kết nối `core_index/` (TV1 + `get_positions()` / checklist mục 2.1), chốt chuyển hợp đồng vào `shared/interfaces.py` (TV2) và route search phía NestJS (TV4). Phần `BK-Tree` + `BooleanQueryService` của TV2 đã được nối vào `vn_ranker/service.py`.
