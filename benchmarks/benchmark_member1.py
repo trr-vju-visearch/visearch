@@ -22,6 +22,9 @@ from core_index.set_ops import (
 from core_index.vbyte import VByteList
 
 
+from core_index import NO_MORE_DOCS
+
+
 def _time_ms(fn, repeats: int = 10):
     """Chạy 1 lượt warmup để kiểm chứng kết quả rồi đo trung bình theo ms."""
     result = fn()
@@ -159,7 +162,7 @@ def bench_compression(seed: int, repeats: int) -> list[dict]:
 
         def run_skip(it_factory):
             it = it_factory()
-            return [it.skip_to(t) for t in targets]
+            return [None if (d := it.skip_to(t)) == NO_MORE_DOCS else d for t in targets]
 
         s_list, list_skip_ms = _time_ms(lambda: run_skip(lambda: ListPostingIterator(docs)), repeats)
         s_vb, vb_skip_ms = _time_ms(lambda: run_skip(vb.iterator), repeats)
@@ -251,7 +254,7 @@ def bench_index_e2e(
 
         def skip_freq():
             it = idx.get_posting_iterator(freq_term, True)
-            return sum(1 for t in skip_targets if it.skip_to(t) is not None)
+            return sum(1 for t in skip_targets if it.skip_to(t) != NO_MORE_DOCS)
 
         _, freq_skip_ms = _time_ms(skip_freq, 10)
 
