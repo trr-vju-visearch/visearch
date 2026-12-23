@@ -1,10 +1,19 @@
 node_modules
 
-# agent skills
+# Local regression tests and OAuth fixtures
+/tests/
+*.test.*
+*.spec.*
+
+# Agent instruction & skill directories
+PROJECT.md
+skills-lock.json
 .gemini
 .github
+.agents
+.claude
 
-# Output
+# SvelteKit & deployment build output
 .output
 .vercel
 .netlify
@@ -13,18 +22,23 @@ node_modules
 /.svelte-kit
 /build
 
-# OS
+# OS & logs
 .DS_Store
 Thumbs.db
+*.log
 
-# Env
+# Environment & secrets (keep .env.example)
 .env
 .env.*
 !.env.example
-!.env.test
 
-# Vite
+# Vite timestamps
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
-# SQLite
+
+# SQLite & WAL/SHM companion files
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite*

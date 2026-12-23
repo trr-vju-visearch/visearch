@@ -52,3 +52,19 @@ npm run build
 ```
 
 You can preview the production build with `npm run preview`.
+
+For local production (Node.js 24+), run `npm run build` and then `npm start`.
+This loads `.env` and starts `server.mjs`, the same entry point used by Docker.
+Use this entry point for Cloudflare Tunnel as well; it resolves the socket or
+forwarded client IP into `x-visearch-client-ip` before invoking SvelteKit.
+Better Auth reads that single resolved address without filtering local clients
+out as trusted proxy hops.
+
+Point `cloudflared tunnel --url http://localhost:3000` at the running frontend.
+The server accepts Cloudflare forwarding headers from loopback/private network
+peers, so keep access to the origin restricted to trusted local/network clients
+and the tunnel connector. Set `ALLOWED_HOSTS` to include your tunnel hostname and
+configure the GitHub OAuth callback URL for the hostname used to sign in.
+
+Run `npm run test:request-ip` to check production IP resolution for local and
+Cloudflare requests.

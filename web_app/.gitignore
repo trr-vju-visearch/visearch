@@ -1,1 +1,31 @@
-*.txt
+# Agent instruction & tooling files
+PROJECT.md
+.agents/
+.gemini/
+.claude/
+skills-lock.json
+
+# Environment & secrets (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# SQLite, runtime data & evaluation artifacts
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite*
+data/
+storage/
+
+# Local test code, fixtures & demo-data generator
+/frontend/tests/
+/backend/tests/
+/backend/src/backend/scripts/seed_demo.py
+**/*visearch-demo-v1-*
+
+# Logs & OS metadata
+*.log
+.DS_Store
+Thumbs.db
