@@ -1,6 +1,6 @@
 # Tổng hợp Số liệu Thực nghiệm Thành viên 3 (ViSearch)
 
-Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 (cập nhật ngày **2026-12-22**). Hướng dẫn tích hợp cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](report_handoff_tv3.md).
+Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 (cập nhật ngày **2026-12-23**). Hướng dẫn tích hợp cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](report_handoff_tv3.md).
 
 ---
 
@@ -26,13 +26,14 @@ Thu thập bằng `vn_ranker/corpus.py` theo cơ chế streaming trực tiếp `
 | `tests/test_wand_1000.py` (N2) | `MockRankedIndex` (1.000 doc, 30 tombstone, BM25/TF-IDF, `df > N/2`) | **1.000/1.000 PASS** | `2.216,8 ms` (cắt tỉa **79.5%**, chấm `239,514/1,166,116` postings) |
 | `tests/test_compact_index.py` (N2) | `CompactRankedIndex` (Python & C++17 `_wand_cpp`, có tombstone) | **1.000/1.000 PASS** | Khớp 100% với `exhaustive_search` cả 2 engine |
 | `tests/bench_wand_100k.py` | 100.000 doc thật (`corpus_100k.jsonl.gz`), 30 truy vấn đầu | **30/30 PASS** | Khớp tuyệt đối **bit-for-bit** (`-ffp-contract=off` + Shewchuk `fsum`) |
-| `tests/test_bruteforce_2000.py` (TV2) | Boolean & Phrase AST vs vét cạn | **2.000/2.000 PASS** | `671.1 ms` |
+| `tests/test_bruteforce_2000.py` (TV2) | Boolean & Phrase AST vs vét cạn | **2.000/2.000 PASS** | `670.4 ms` |
 | `tests/test_integration_tv2_tv3.py` | Tích hợp TV2 `query_engine` ↔ TV3 `vn_ranker` + snippet XSS | **4/4 PASS** | Dấu cũ/mới, không dấu, De Morgan, tombstone, fuzzy |
+| `tests/test_integration_tv1_tv2_tv3.py` | Tích hợp trực tiếp TV1 `core_index.ViSearchIndex` + TV2 + TV3 + HTTP `--tv1-index` | **4/4 PASS** | 3 codec (`elias_fano`/`vbyte`/`roaring`), trước/sau `merge_segments()`, `PhraseNode`, `BK-Tree`, `error_pos`, `JsonlDocStore`, 100 doc thật |
 | `tests/test_n4_eval.py` | Unit test harness N4 (`dcg/ndcg`, TREC I/O, export, compare, silver qrels, `--mode compare --build-qrels`) | **7/7 PASS** | Đủ 7 kịch bản kiểm thử |
-| `tests/test_service.py` | Unit test `hybrid_search`, `BK-Tree`, `JsonlDocStore`, C++17 `rank_candidates` bit-for-bit vs Python, HTTP server (`/health`, `/search`, `400`/`404`) | **7/7 PASS** | Đủ 7 kịch bản kiểm thử |
+| `tests/test_service.py` | Unit test `hybrid_search`, `BK-Tree`, `JsonlDocStore`, `load_service_index`, `error_pos`, C++17 `rank_candidates` bit-for-bit vs Python, HTTP server (`/health`, `/search`, `400`/`404`) | **7/7 PASS** | Đủ 7 kịch bản kiểm thử |
 | `tests/test_build_cpp.py` | Unit test nhận diện trình biên dịch POSIX/Windows cho `build_cpp.py` | **6/6 PASS** | Đủ 6 kịch bản kiểm thử |
-| `tests/test_tv1_adapter.py` | Unit test `TV1RankedAdapter` & kiểm chứng `ViSearchIndex` | **6/6 PASS** (+3 skipped) | 9/9 PASS khi nạp `core_index/` |
-| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`) | **68/68 PASS** (`3 skipped`) | `7.904 s` (`71 tests ran`, 0 failures, 0 errors; `test_wand_1000` `2.148,6 ms`, cắt tỉa `79.5%`) |
+| `tests/test_tv1_adapter.py` | Unit test `TV1RankedAdapter` & kiểm chứng `ViSearchIndex` | **9/9 PASS** | 0 skipped (cả 3 test `ViSearchIndex` thật đều PASS) |
+| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`, gồm `tests/test_member1.py` 11/11) | **86/86 PASS** (`0 skipped`) | `10.296 s` (0 failures, 0 errors; `test_wand_1000` `2.276,9 ms`, cắt tỉa `79.5%`) |
 
 ---
 

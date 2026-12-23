@@ -1,6 +1,6 @@
 # Báo cáo Tổng hợp & Hướng dẫn Tích hợp Thành viên 3 (ViSearch)
 
-Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướng dẫn tích hợp dành cho **TV1 (`core_index/`)**, **TV2 (`query_engine/`)** và **TV4 (`web_app/`)**. Cập nhật ngày **2026-12-22**.
+Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướng dẫn tích hợp dành cho **TV1 (`core_index/`)**, **TV2 (`query_engine/`)** và **TV4 (`web_app/`)**. Cập nhật ngày **2026-12-23**.
 
 > Tài liệu kỹ thuật kèm theo:
 > - Chứng minh toán học T5 (WAND): [`docs/proof_T5_wand.md`](proof_T5_wand.md)
@@ -20,10 +20,10 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 | Độ chính xác N2 & T5 | `tests/test_wand_1000.py`, `test_compact_index.py`, `test_integration_tv2_tv3.py` | **PASS.** `test_wand_1000`: **1.000/1.000** (`2.203,1 ms`, cắt tỉa `79.5%`); `test_compact_index`: **1.000/1.000** cả C++17 & Python có tombstone; `bench_wand_100k`: **30/30 bit-for-bit**; `test_bruteforce_2000` (TV2): **2.000/2.000** (`759.3 ms`). |
 | Hiệu năng top-10 (N3 < 30 ms) | `tests/bench_wand_100k.py` | **ĐẠT.** C++17 WAND (100 truy vấn, 100k docs): **`p50=2.69 ms`**, **`p95=6.07 ms`**, `p99=7.73 ms`, `mean=2.89 ms`, cắt tỉa **`96.56%`** (nhanh hơn Python `24.8x` ở `p50`). |
 | Snippet tô sáng an toàn XSS (F3) | `vn_ranker/snippet.py` | **Xong.** Cửa sổ trượt 200–300 ký tự, hỗ trợ có dấu / không dấu / dấu cũ-mới / `fuzzy_terms`, escape HTML chống XSS. |
-| Dịch vụ HTTP nội bộ cho TV4 | `vn_ranker/service.py`, `tests/test_service.py` | **Xong.** Stdlib `ThreadingHTTPServer` (`127.0.0.1:8001`), nạp cache `1.59 s` + `gc.freeze()`, tích hợp lazy `BooleanQueryService` + `BK-Tree` (`fuzzy_terms`, `GET fuzzy=1|0`, `POST enable_fuzzy`, `--no-fuzzy`, `--bktree-min-df`, `GET /health` trả `fuzzy_enabled`), chấm ứng viên Boolean qua C++17 `_wand_cpp.rank_candidates`. **WAND (20 truy vấn):** `p50=3.69 ms`, `p95=10.45 ms`, `mean=4.02 ms`, `max=11.12 ms`. **Boolean (5 truy vấn):** `p50=6.76 ms`, `p95=7.64 ms`, `mean=5.43 ms`, `max=7.64 ms` (truy vấn cực rộng `của OR và OR là` `99.780` hits: `20.10 ms`). Hỗ trợ `titles` dạng `dict` lẫn `list`. |
-| Adapter nối tạm TV1 (`core_index/`) | `vn_ranker/tv1_adapter.py`, `tests/test_tv1_adapter.py` | **Xong.** `TV1RankedAdapter` + `TV1PostingIteratorAdapter` không import cứng `core_index/`, tự ủy quyền khi TV1 bổ sung API gốc. Đã kiểm chứng với `ViSearchIndex` thật (`eb831a0`): **9/9 PASS** (`1.204 s`, đủ 3 codec `elias_fano`/`vbyte`/`roaring`, flush/merge, `save_to_disk`/`load_from_disk`, 100 doc từ `corpus_1k.jsonl` + tombstone + `PhraseNode`). |
+| Dịch vụ HTTP nội bộ cho TV4 | `vn_ranker/service.py`, `tests/test_service.py` | **Xong.** Stdlib `ThreadingHTTPServer` (`127.0.0.1:8001`), hỗ trợ nạp cả `CompactRankedIndex` (`--cache`) lẫn `core_index.ViSearchIndex` (`--tv1-index`), nạp cache `1.59 s` + `gc.freeze()`, trả trường `error_pos` khớp TV2 khi lỗi cú pháp, tích hợp lazy `BooleanQueryService` + `BK-Tree` (`fuzzy_terms`, `GET fuzzy=1\|0`, `POST enable_fuzzy`, `--no-fuzzy`, `--bktree-min-df`, `GET /health` trả `fuzzy_enabled`), chấm ứng viên Boolean qua C++17 `_wand_cpp.rank_candidates`. **WAND (20 truy vấn):** `p50=3.69 ms`, `p95=10.45 ms`, `mean=4.02 ms`, `max=11.12 ms`. **Boolean (5 truy vấn):** `p50=6.76 ms`, `p95=7.64 ms`, `mean=5.43 ms`, `max=7.64 ms` (truy vấn cực rộng `của OR và OR là` `99.780` hits: `20.10 ms`). Hỗ trợ `titles` dạng `dict` lẫn `list`. |
+| Tích hợp trực tiếp TV1 + TV2 + TV3 | `tests/test_integration_tv1_tv2_tv3.py`, `vn_ranker/tv1_adapter.py`, `tests/test_tv1_adapter.py` | **PASS.** Sau PR #15 (`011f441`), `core_index.ViSearchIndex` kết nối **trực tiếp** vào `wand_search()`, `hybrid_search()`, `BooleanQueryService`, `load_service_index()` và `create_http_server()` (không cần bọc adapter): **`tests/test_integration_tv1_tv2_tv3.py` 4/4 PASS** (đủ 3 codec `elias_fano`/`vbyte`/`roaring`, trước & sau `merge_segments()`, `PhraseNode`, `BK-Tree`, `error_pos`, `JsonlDocStore`, 100 doc thật từ `corpus_1k.jsonl` + 5 tombstone). `TV1RankedAdapter` vẫn giữ để tương thích ngược (**9/9 PASS**, 0 skipped). |
 | Harness đối chiếu N4 | `tests/eval_n4_ndcg.py`, `tests/test_n4_eval.py` | **ĐẠT (PASS).** 50 truy vấn `Q01..Q50` (100k docs, ViSearch `p50=2.68 ms` / `p95=5.09 ms` vs Pyserini 2.5.0 / Anserini 2.4.0 Lucene BM25): **`\|Δ nDCG@10\| = 0.0022`** (ngưỡng `≤ 0.01`; `ViSearch=0.9413`, `Pyserini=0.9391` trên `524` pooled silver qrels), `Proxy nDCG@10=0.9875`, `Top-10 Recall=0.9520`, `Top-10 Jaccard=0.9145`, `Mean Score Ratio=2.1884` (kỳ vọng `≈ 2.20`). |
-| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **68/68 unittest PASS** (`3 skipped` do `core_index/` chưa merge vào `dev`; `71 tests ran` trong `7.904 s`, 0 fail, 0 error; khi nạp `core_index/` từ `eb831a0`: `tests/test_tv1_adapter.py` **9/9 PASS** trong `1.204 s`) + **2.000/2.000 PASS** (`671.1 ms`). |
+| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **86/86 unittest PASS, 0 skipped** (`10.296 s`, 0 fail, 0 error; gồm `tests/test_member1.py` 11/11, `tests/test_tv1_adapter.py` 9/9 và `tests/test_integration_tv1_tv2_tv3.py` 4/4) + **2.000/2.000 PASS** (`670.4 ms`). |
 
 ---
 
@@ -42,28 +42,29 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
    - `doc_lengths: array('I')`
    - `get_tombstones_sorted() -> array('I') | None`
 4. **Hỗ trợ `PhraseNode` (`"..."`):** `CompactRankedIndex` hiện là **non-positional** (`get_positions()` trả `[]`) để giữ RAM ở mức `~1.06 GB` / 100k docs (`index_100k.pkl` `339 MB`). Khi tích hợp thật, TV1 cần cung cấp chỉ mục vị trí trong `get_positions(term, doc_id, accent_sensitive)` (hoặc thống nhất fallback quét văn bản gốc cho tập ứng viên sau phép giao `AND`).
-5. **Đối chiếu trực tiếp nhánh `feat/tv1-index` (`eb831a0`):**
-   - *Đã sẵn sàng:* `ViSearchIndex(normalizer=vn_ranker.normalizer.normalize)`, 6 hàm `SearchIndexInterface`, `get_positions()` cho `PhraseNode`, `Bitset64` tombstone, `save_to_disk()` / `load_from_disk()`.
-   - *Cần bổ sung trước khi ghép WAND/BM25:*
-     1. Lưu `doc_lengths` (`array('I')`, ghi nhận `len(toks_acc)` trong `add_document()`, cập nhật tổng token khi `delete_document()`, serialize vào `meta.json`) và cài `get_doc_length()`, `get_avg_doc_length()`, `get_num_docs()`.
-     2. Thống nhất `PostingIterator` dùng `NO_MORE_DOCS` thay vì `None` và bổ sung `tf()` (lưu `tf` song song hoặc đọc từ độ dài `positions`).
-     3. Cài `get_upper_bound(term, model, accent_sensitive, k1, b)` (cache và xóa cache khi `add_document()` / `delete_document()`).
-     4. *Tùy chọn tăng tốc N3 (`< 30 ms`):* expose `get_flat_posting_arrays()`, `doc_lengths`, `get_tombstones_sorted()` để kích hoạt `_wand_cpp`; lưu ý `seg.positions` dạng `dict[tuple[str, int], list[int]]` sẽ tiêu tốn nhiều RAM ở quy mô 100.000 văn bản.
-     5. Bổ sung unit test vào `tests/test_member1.py` (hiện đang rỗng) và mở PR từ `feat/tv1-index` vào `dev`.
-6. **Cầu nối tạm thời `vn_ranker.tv1_adapter.TV1RankedAdapter`:**
-   - Trong lúc `core_index/` chưa hoàn tất các mục 1–3 ở trên, có thể bọc trực tiếp `ViSearchIndex` để chạy ngay `wand_search()`, `hybrid_search()` (kể cả `PhraseNode`) và `vn_ranker/service.py`:
+5. **Đối chiếu sau PR #15 (`011f441` — `core_index/`, `benchmarks/`, `docs/report_tv1_experiments.md`):**
+   - *Đã hoàn tất & kiểm chứng trực tiếp:* `ViSearchIndex` đã cài đầy đủ `doc_lengths` (`array('I')`), `get_doc_length()`, `get_avg_doc_length()`, `get_num_docs()`, `get_upper_bound()` khớp công thức `vn_ranker/scoring.py`, `PostingIterator` dùng `NO_MORE_DOCS` + `tf()`, `tests/test_member1.py` (**11/11 PASS**), và khớp 100% khi truyền thẳng vào `wand_search()`, `hybrid_search()`, `BooleanQueryService` và `vn_ranker/service.py` (`tests/test_integration_tv1_tv2_tv3.py`: **4/4 PASS**).
+   - *4 điểm còn lại cần TV1 xử lý:*
+     1. **Dọn lỗi dán lặp trong `docs/report_tv1_experiments.md`:** nội dung bị lặp và dính đoạn lệnh shell thô từ dòng 73 trở đi.
+     2. **Nén/tối ưu RAM cho bảng vị trí `seg.positions` (`dict[tuple[str, int], list[int]]`) trước khi lập chỉ mục 100.000 văn bản:** đo thực tế trên `1.000` văn bản đầu (`data/corpus_1k.jsonl`, `avgdl=1432.9`, `normalizer=vn_ranker.normalizer.normalize`, `delta_threshold=500`, sau `merge_segments()`):
+        - `vbyte`: build `9.27 s`, heap `298.1 MB` (đỉnh `371.0 MB`), đĩa `24.46 MB`, posting có dấu `0.68 MB` (`13.67 bpp`), Python WAND `mean=2.33 ms` / `max=3.15 ms`.
+        - `elias_fano`: build `16.09 s`, heap `295.8 MB` (đỉnh `369.7 MB`), đĩa `25.23 MB`, posting có dấu `0.41 MB` (`8.21 bpp`), Python WAND `mean=3.31 ms` / `max=4.65 ms`.
+        - `roaring`: build `10.31 s`, heap `315.9 MB` (đỉnh `403.4 MB`), đĩa `24.89 MB`, posting có dấu `1.03 MB` (`20.75 bpp`), Python WAND `mean=2.71 ms` / `max=5.87 ms`.
+        - Nội suy tuyến tính sang 100.000 văn bản (`avgdl=529.0`, ~37x tổng token) có nguy cơ chạm ~`11–14 GB` RAM nếu giữ nguyên `dict[tuple[str, int], list[int]]`.
+     3. **Cập nhật `benchmarks/bench_tv1_100k.py`:** truyền `normalizer=vn_ranker.normalizer.normalize` khi khởi tạo `ViSearchIndex` để đồng nhất bộ tách từ với TV2/TV3, và tách tùy chọn `--tracemalloc` khỏi lượt đo RSS mặc định để tránh đội bộ nhớ khi chạy 100k docs.
+     4. *Tùy chọn tăng tốc N3 (`< 30 ms` trên 100k docs):* bổ sung `get_flat_posting_arrays(term, accent_sensitive)` và `get_tombstones_sorted()` (`doc_lengths: array('I')` đã có sẵn) để tự kích hoạt đường zero-copy `_wand_cpp` (hiện `ViSearchIndex` chạy Python WAND).
+6. **Gọi trực tiếp `ViSearchIndex` và vai trò `TV1RankedAdapter`:**
+   - Sau PR #15, có thể truyền **trực tiếp** `ViSearchIndex` vào `wand_search()`, `hybrid_search()`, `create_http_server()` và cờ CLI `--tv1-index` của `vn_ranker/service.py`:
      ```python
      from core_index import ViSearchIndex
-     from vn_ranker import TV1RankedAdapter, hybrid_search, normalize
+     from vn_ranker import hybrid_search, normalize
 
      tv1 = ViSearchIndex(normalizer=normalize, codec="elias_fano")
-     adapter = TV1RankedAdapter(tv1, store_docs=True)
-     adapter.add_document("Luật doanh nghiệp nhà nước.", title="Văn bản 0")
-     res = hybrid_search('"doanh nghiệp" AND nhà', adapter, k=10)
+     tv1.add_document("Luật doanh nghiệp nhà nước.")
+     res = hybrid_search('"doanh nghiệp" AND nhà', tv1, k=10)
      ```
-   - Lưu ý **luôn** truyền `normalizer=vn_ranker.normalizer.normalize` cho cả `ViSearchIndex(...)` lẫn `ViSearchIndex.load_from_disk(path, normalizer=normalize)` để giữ đồng bộ dấu thanh kiểu mới; sau khi gọi trực tiếp `tv1.merge_segments()` hoặc sửa đổi trên `tv1` ngoài adapter thì gọi `adapter.sync()` để xóa cache upper bound.
-   - *Phân tích 2 mặt:* **Ưu điểm** là ghép ngay được `ViSearchIndex` mà không phải sửa `core_index/`, giữ nguyên nén Elias-Fano/VByte/Roaring và `get_positions()`, đồng thời tự động ủy quyền khi TV1 bổ sung API gốc. **Đánh đổi** là vẫn chạy Python WAND và suy `tf()` từ `get_positions()` nên chậm hơn C++17 zero-copy; ở quy mô 100.000 văn bản vẫn cần TV1 hoàn thiện các mục 1–4 ở trên để đạt N3 (`< 30 ms`).
-   - *Kết quả kiểm chứng với `eb831a0`:* `tests/test_tv1_adapter.py` đạt **9/9 PASS** (`1.204 s`), khớp tuyệt đối `exhaustive_search` và `MockRankedIndex` trên cả 3 codec (`elias_fano`, `vbyte`, `roaring`), `delta_threshold=3` + `merge_segments()`, `save_to_disk`/`load_from_disk`, và 100 văn bản thật đầu tiên từ `data/corpus_1k.jsonl` (kèm 5 tombstone, 15 truy vấn BM25 WAND và 5 truy vấn Boolean/Phrase).
+   - Lưu ý **luôn** truyền `normalizer=vn_ranker.normalizer.normalize` cho cả `ViSearchIndex(...)` lẫn `ViSearchIndex.load_from_disk(path, normalizer=normalize)` để giữ đồng bộ dấu thanh kiểu mới.
+   - `vn_ranker.tv1_adapter.TV1RankedAdapter` vẫn được giữ để tương thích ngược với chỉ mục chỉ cài 6 hàm `SearchIndexInterface` hoặc cần gắn `docs`/`titles` trong RAM (**9/9 PASS**, 0 skipped).
 
 ### 2.2. Dành cho TV2 (`query_engine/`)
 1. **Đã hợp nhất PR #7 (`e760214`) & nối trực tiếp `BK-Tree`:**
@@ -76,12 +77,15 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 3. **Phản hồi môi trường (`requirements.txt` & `build_cpp.py`):**
    - Đã thêm `requirements.txt` ở thư mục gốc (`pymupdf>=1.24.0`, `python-docx>=1.1.0`).
    - `vn_ranker/build_cpp.py` đã hỗ trợ biên dịch cả POSIX (`clang++`/`g++`) lẫn Windows (`cl.exe` MSVC / MinGW `g++`), thêm `#ifndef NOMINMAX` trong `_wand_cpp.cpp`. **Không bắt buộc biên dịch C++** để chạy test/dịch vụ vì `wand_search()` tự fallback sang Python thuần.
-4. **Còn lại cần chốt hợp đồng:** Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` (giữ nguyên 6 hàm gốc của `SearchIndexInterface`) và đổi `vn_ranker/interfaces.py` thành re-export để giữ tương thích ngược.
+4. **Đối chiếu số liệu & hợp đồng còn lại:**
+   - Số liệu 100k thật trong `docs/report_tv2_experiments.md` đã khớp với `data/index_100k.pkl` (`100,000` tài liệu, `553,793` từ vựng có dấu): T3 giảm `99.1%` phần tử duyệt (`p50=0.008 ms`, `p95=0.060 ms`, `mean=0.041 ms`, `150.76x`); BK-Tree `min_df >= 5/10/20` (`d=1` `p50=18.946 / 11.681 / 7.093 ms`, cắt tỉa `96.8% / 95.6% / 95.2%`).
+   - `vn_ranker/service.py` đã bổ sung trường `error_pos` trong phản hồi lỗi cú pháp để khớp `query_engine/service.py` và `docs/report_handoff_tv2.md`.
+   - **Còn lại cần TV2 xử lý:** Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` (giữ nguyên 6 hàm gốc của `SearchIndexInterface`) và đổi `vn_ranker/interfaces.py` thành re-export để thống nhất hợp đồng giữa `core_index/` và `vn_ranker/`.
 
 ### 2.3. Dành cho TV4 (`web_app/` — NestJS + SvelteKit)
 1. **Phương án kết nối NestJS ↔ Python:**
-   - **HTTP nội bộ (`127.0.0.1:8001`, khuyến nghị):** Nạp `data/index_100k.pkl` **1 lần** (`~1.65 s`), phục vụ mỗi truy vấn WAND `< 6 ms` (`p50=5.08 ms`), giữ trọn mục tiêu N3 (`< 30 ms`). Đánh đổi: cần chạy 2 tiến trình khi demo và cấu hình health-check/timeout phía NestJS.
-   - **Spawn subprocess Python mỗi request (không khuyến nghị):** Mỗi truy vấn tốn tối thiểu `~1.65 s` chỉ để nạp cache → vỡ chỉ tiêu N3 (`< 30 ms`).
+   - **HTTP nội bộ (`127.0.0.1:8001`, khuyến nghị):** Nạp `data/index_100k.pkl` **1 lần** (`~1.59 s`), phục vụ mỗi truy vấn WAND **`p50=3.69 ms`** (`p95=10.45 ms`) và Boolean **`p50=6.76 ms`** (`max=7.64 ms`), giữ trọn mục tiêu N3 (`< 30 ms`). Đánh đổi: cần chạy 2 tiến trình khi demo và cấu hình health-check/timeout phía NestJS.
+   - **Spawn subprocess Python mỗi request (không khuyến nghị):** Mỗi truy vấn tốn tối thiểu `~1.59 s` chỉ để nạp cache → vỡ chỉ tiêu N3 (`< 30 ms`).
 2. **Khởi chạy dịch vụ HTTP nội bộ:**
    ```bash
    # Trên 100k docs (tệp .jsonl.gz không random-seek được nên snippet fallback về title)
@@ -89,6 +93,9 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 
    # Kèm corpus_10k.jsonl không nén nếu cần trích đoạn snippet toàn văn
    .venv/bin/python -m vn_ranker.service --cache data/index_10k.pkl --corpus data/corpus_10k.jsonl --host 127.0.0.1 --port 8001
+
+   # Nạp trực tiếp thư mục chỉ mục TV1 (hỗ trợ đầy đủ truy vấn cụm từ "...")
+   .venv/bin/python -m vn_ranker.service --tv1-index <thư_mục_vi_search_index> --corpus data/corpus_1k.jsonl --host 127.0.0.1 --port 8001
    ```
 3. **Ví dụ `curl`:**
    ```bash
@@ -126,6 +133,7 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
      {
        "status": "error",
        "error": "Lỗi cú pháp tại vị trí 10: Thiếu từ khóa hoặc biểu thức trước 'cuối chuỗi'.",
+       "error_pos": 10,
        "mode_used": "boolean",
        "doc_ids": [],
        "total_hits": 0,
@@ -136,16 +144,12 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
      }
      ```
    *(Lưu ý an toàn UI: `snippet_html` đã escape toàn bộ HTML nguồn và chỉ bọc `<mark>...</mark>` cho từ khớp; vẫn nên sanitize trước khi render bằng `{@html ...}` ở SvelteKit như lớp phòng thủ kép.)*
-5. **Đề xuất mở rộng JSON schema:** Bổ sung mảng `results[]` (`doc_id`, `title`, `score`, `snippet_html`), `mode_used` và `metrics.snippet_ms` vào `shared/ast_schema_sample.json` (giữ nguyên toàn bộ trường hiện có của TV2).
+5. **Đề xuất mở rộng JSON schema & trạng thái nhánh TV4:** `shared/ast_schema_sample.json` đã được TV2 mở rộng tương thích (`results[]`, `mode_used`, `fuzzy_terms`, `metrics.snippet_ms`); phía TV4 cần hợp nhất nhánh `feat/tv4-web` (hiện đang ở bản khởi tạo `3bac7e1`) với `main`/`dev` và dựng route NestJS gọi `http://127.0.0.1:8001/search`.
 
 ---
 
 ## 3. Hạng mục tích hợp tiếp theo
 
-1. **Đối chiếu N4 với Pyserini/Lucene:** **Đã hoàn tất & ĐẠT (`|Δ nDCG@10| = 0.0022 ≤ 0.01`)** — xem bảng số liệu đầy đủ và LaTeX tại [`docs/report_tv3_experiments.md`](report_tv3_experiments.md). Lệnh tái lập:
-   ```bash
-   pip install pyserini faiss-cpu
-   python tests/eval_n4_ndcg.py --mode pyserini --corpus data/corpus_100k.jsonl.gz --out-dir data/n4_eval --threads 4
-   python tests/eval_n4_ndcg.py --mode compare --corpus data/corpus_100k.jsonl.gz --out-dir data/n4_eval --build-qrels
-   ```
-2. **Ghép toàn hệ thống:** Kết nối `core_index/` (TV1 + `get_positions()` / checklist mục 2.1), chốt chuyển hợp đồng vào `shared/interfaces.py` (TV2) và route search phía NestJS (TV4). Phần `BK-Tree` + `BooleanQueryService` của TV2 đã được nối vào `vn_ranker/service.py`.
+1. **TV1 (`core_index/`):** Dọn lặp dòng trong `docs/report_tv1_experiments.md`, tối ưu RAM cho `seg.positions` trước khi chạy 100k docs, cập nhật `normalizer` & tách `--tracemalloc` trong `benchmarks/bench_tv1_100k.py`, và cân nhắc expose `get_flat_posting_arrays()` / `get_tombstones_sorted()` để kích hoạt `_wand_cpp` (đạt N3 `< 30 ms`).
+2. **TV2 (`query_engine/`):** Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` để thống nhất hợp đồng dùng chung.
+3. **TV4 (`web_app/`):** Merge nhánh `feat/tv4-web` với `main`/`dev` và nối route NestJS gọi dịch vụ HTTP `127.0.0.1:8001/search` (dùng `--cache data/index_100k.pkl` cho 100k docs hoặc `--tv1-index` khi chạy trên tập nhỏ có truy vấn cụm từ).

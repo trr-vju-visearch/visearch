@@ -1,4 +1,4 @@
-from .posting_iterator import PostingIterator
+from .posting_iterator import NO_MORE_DOCS, PostingIterator
 
 
 class EliasFanoList:
@@ -148,10 +148,13 @@ class EliasFanoList:
 
 
 class EliasFanoPostingIterator(PostingIterator):
-    def __init__(self, ef: EliasFanoList) -> None:
+    def __init__(self, ef: EliasFanoList, tfs: list[int] | None = None) -> None:
+        if tfs is not None and len(tfs) != ef._n:
+            raise ValueError("tfs phải có cùng độ dài với posting list.")
         self._ef = ef
+        self._tfs = tfs
         self._idx = self._bit_pos = 0
-        self._cur: int | None = None
+        self._cur: int = NO_MORE_DOCS
         if ef._n > 0:
             self._advance_to_next_one()
 
@@ -161,30 +164,37 @@ class EliasFanoPostingIterator(PostingIterator):
                 self._cur = ((self._bit_pos - self._idx) << self._ef._l) | self._ef._get_low(self._idx)
                 return
             self._bit_pos += 1
-        self._cur = None
+        self._cur = NO_MORE_DOCS
 
-    def doc(self) -> int | None:
+    def doc(self) -> int:
         return self._cur
 
-    def next(self) -> int | None:
-        if self._cur is None:
-            return None
+    def tf(self) -> int:
+        if self._cur == NO_MORE_DOCS:
+            raise IndexError("PostingIterator đã kết thúc.")
+        if self._tfs is not None:
+            return int(self._tfs[self._idx])
+        return 1
+
+    def next(self) -> int:
+        if self._cur == NO_MORE_DOCS:
+            return NO_MORE_DOCS
         self._idx += 1
         self._bit_pos += 1
         if self._idx >= self._ef._n:
-            self._cur = None
-            return None
+            self._cur = NO_MORE_DOCS
+            return NO_MORE_DOCS
         self._advance_to_next_one()
         return self._cur
 
-    def skip_to(self, target: int) -> int | None:
-        if self._cur is None or self._cur >= target:
+    def skip_to(self, target: int) -> int:
+        if self._cur == NO_MORE_DOCS or self._cur >= target:
             return self._cur
         found = self._ef.next_geq(target)
         if found is None:
             self._idx = self._ef._n
-            self._cur = None
-            return None
+            self._cur = NO_MORE_DOCS
+            return NO_MORE_DOCS
         self._idx, self._cur = found
         self._bit_pos = (self._cur >> self._ef._l) + self._idx
         return self._cur

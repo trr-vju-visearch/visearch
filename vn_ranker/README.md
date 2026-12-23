@@ -17,7 +17,7 @@ Package xử lý tiếng Việt, đọc đa định dạng tài liệu, xếp h�
 | `mock_ranked_index.py` | Mock index in-memory hỗ trợ cả 6 hàm TV2 (`get_positions()` đầy đủ) lẫn 5 hàm WAND TV3 + tombstone. |
 | `corpus.py` | CLI streaming trực tiếp `.xml.bz2` từ `dumps.wikimedia.your.org` (không bung XML/bz2 thô ra đĩa). |
 | `snippet.py` | Cửa sổ trượt 200–300 ký tự, hỗ trợ có dấu / không dấu / dấu cũ-mới / `fuzzy_terms`, escape HTML chống XSS. |
-| `service.py` | Định tuyến lai `hybrid_search` (WAND tự do + AST Boolean TV2 + sửa lỗi chính tả lazy `BK-Tree`) & dịch vụ HTTP nội bộ stdlib (`127.0.0.1:8001`). |
+| `service.py` | Định tuyến lai `hybrid_search` (WAND tự do + AST Boolean TV2 + sửa lỗi chính tả lazy `BK-Tree`, `error_pos`) & dịch vụ HTTP nội bộ stdlib (`127.0.0.1:8001`), hỗ trợ nạp cả `CompactRankedIndex` (`--cache`) lẫn `core_index.ViSearchIndex` (`--tv1-index`). |
 
 ## 2. Thiết lập & biên dịch C++17 WAND
 
@@ -54,6 +54,9 @@ python tests/eval_n4_ndcg.py --mode all --corpus data/corpus_100k.jsonl.gz --cac
 
 # Kèm file .jsonl không nén để trích đoạn snippet từ toàn văn (vd: corpus_10k.jsonl)
 .venv/bin/python -m vn_ranker.service --cache data/index_10k.pkl --corpus data/corpus_10k.jsonl --host 127.0.0.1 --port 8001
+
+# Nạp trực tiếp thư mục chỉ mục của TV1 (hỗ trợ đầy đủ truy vấn cụm từ "...")
+.venv/bin/python -m vn_ranker.service --tv1-index <thư_mục_vi_search_index> --corpus data/corpus_1k.jsonl --host 127.0.0.1 --port 8001
 ```
 
 Endpoint:

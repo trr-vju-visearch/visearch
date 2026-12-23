@@ -250,6 +250,7 @@ def _merge_unique_terms(base: list[str], extra: list[str]) -> list[str]:
 def _error_response(
     error_message: str,
     *,
+    error_pos: int | None = None,
     mode_used: str | None = None,
     spell_corrections: dict[str, list[str]] | None = None,
     fuzzy_terms: list[str] | None = None,
@@ -259,6 +260,7 @@ def _error_response(
     return {
         "status": "error",
         "error": error_message,
+        "error_pos": error_pos,
         "mode_used": mode_used,
         "doc_ids": [],
         "total_hits": 0,
@@ -382,6 +384,7 @@ def hybrid_search(
             parse_ms = (time.perf_counter() - t_parse0) * 1000.0
             return _error_response(
                 str(exc),
+                error_pos=exc.pos,
                 mode_used=mode_used,
                 spell_corrections=merged_spell,
                 fuzzy_terms=merged_fuzzy,
@@ -441,7 +444,7 @@ def hybrid_search(
     else:
         mode_used = "wand"
         t_parse0 = time.perf_counter()
-        raw_tokens = normalize(raw_query, accent_sensitive=accent_sensitive)
+        raw_tokens = index.normalize(raw_query, accent_sensitive=accent_sensitive)
         parse_ms = (time.perf_counter() - t_parse0) * 1000.0
 
         wand_terms = list(raw_tokens)
@@ -765,11 +768,29 @@ def create_http_server(
     return _ReusableThreadingHTTPServer((host, port), _ViSearchHandler)
 
 
+def load_service_index(
+    *,
+    cache: str = "data/index_100k.pkl",
+    tv1_index: str | None = None,
+) -> tuple[RankedIndexInterface, str]:
+    """Load either a TV1 ViSearchIndex directory or a CompactRankedIndex cache."""
+    if tv1_index:
+        from core_index import ViSearchIndex
+
+        return ViSearchIndex.load_from_disk(tv1_index, normalizer=normalize), tv1_index
+    return CompactRankedIndex.load(cache), cache
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Run local ViSearch HTTP service (stdlib, 127.0.0.1:8001)."
     )
     parser.add_argument("--cache", default="data/index_100k.pkl")
+    parser.add_argument(
+        "--tv1-index",
+        default=None,
+        help="Optional ViSearchIndex.save_to_disk() directory (takes precedence over --cache).",
+    )
     parser.add_argument("--corpus", default=None, help="Optional uncompressed .jsonl for snippets.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8001)
@@ -780,12 +801,12 @@ def main() -> None:
     args = parser.parse_args()
 
     t0 = time.perf_counter()
-    index = CompactRankedIndex.load(args.cache)
+    index, loaded_source = load_service_index(cache=args.cache, tv1_index=args.tv1_index)
     # Freeze long-lived index containers so request allocations do not trigger ~400ms gen-1/2 GC pauses.
     gc.collect()
     gc.freeze()
     print(
-        f"[service] loaded {args.cache} ({index.get_num_docs():,} docs) "
+        f"[service] loaded {loaded_source} ({index.get_num_docs():,} docs) "
         f"in {time.perf_counter() - t0:.2f}s",
         flush=True,
     )

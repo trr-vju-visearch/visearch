@@ -1,4 +1,4 @@
-from .posting_iterator import PostingIterator
+from .posting_iterator import NO_MORE_DOCS, PostingIterator
 
 
 def _validate_strict_nonneg(docs: list[int]) -> None:
@@ -78,32 +78,43 @@ class VByteList:
 
 
 class VBytePostingIterator(PostingIterator):
-    def __init__(self, vb: VByteList) -> None:
+    def __init__(self, vb: VByteList, tfs: list[int] | None = None) -> None:
+        if tfs is not None and len(tfs) != vb._count:
+            raise ValueError("tfs phải có cùng độ dài với posting list.")
         self._vb = vb
+        self._tfs = tfs
         self._idx = 0
         self._pos = 0
-        self._cur: int | None = None
+        self._cur: int = NO_MORE_DOCS
         if vb._count > 0:
             self._cur, self._pos = vbyte_decode_int(vb._data, 0)
 
-    def doc(self) -> int | None:
+    def doc(self) -> int:
         return self._cur
 
-    def next(self) -> int | None:
+    def tf(self) -> int:
+        if self._cur == NO_MORE_DOCS:
+            raise IndexError("PostingIterator đã kết thúc.")
+        if self._tfs is not None:
+            return int(self._tfs[self._idx])
+        return 1
+
+    def next(self) -> int:
+        if self._cur == NO_MORE_DOCS:
+            return NO_MORE_DOCS
         self._idx += 1
         if self._idx >= self._vb._count:
-            self._cur = None
-            return None
+            self._cur = NO_MORE_DOCS
+            return NO_MORE_DOCS
         val, self._pos = vbyte_decode_int(self._vb._data, self._pos)
         if self._idx % self._vb.BLOCK_SIZE == 0:
             self._cur = val
         else:
-            assert self._cur is not None
             self._cur += val
         return self._cur
 
-    def skip_to(self, target: int) -> int | None:
-        if self._cur is None or self._cur >= target:
+    def skip_to(self, target: int) -> int:
+        if self._cur == NO_MORE_DOCS or self._cur >= target:
             return self._cur
 
         skips = self._vb._skip_docs
@@ -120,6 +131,6 @@ class VBytePostingIterator(PostingIterator):
             self._pos = self._vb._skip_offsets[blk]
             self._cur, self._pos = vbyte_decode_int(self._vb._data, self._pos)
 
-        while self._cur is not None and self._cur < target:
+        while self._cur != NO_MORE_DOCS and self._cur < target:
             self.next()
         return self._cur
