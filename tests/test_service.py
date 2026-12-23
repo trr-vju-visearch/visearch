@@ -21,6 +21,7 @@ from vn_ranker.service import (
     create_http_server,
     hybrid_search,
     is_boolean_query,
+    load_service_index,
 )
 from vn_ranker.wand import _wand_cpp
 
@@ -92,6 +93,8 @@ class TestHybridSearchAndService(unittest.TestCase):
         res_bad_syntax = hybrid_search("thuế AND (", self.mock)
         self.assertEqual(res_bad_syntax["status"], "error")
         self.assertIn("Lỗi cú pháp", res_bad_syntax["error"])
+        self.assertIsInstance(res_bad_syntax["error_pos"], int)
+        self.assertGreaterEqual(res_bad_syntax["error_pos"], 0)
 
         res_bad_k = hybrid_search("thuế", self.mock, k=0)
         self.assertEqual(res_bad_k["status"], "error")
@@ -106,6 +109,11 @@ class TestHybridSearchAndService(unittest.TestCase):
             build_noacc=True,
         )
         with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / "compact.pkl"
+            compact.save(cache_path)
+            loaded_compact, loaded_source = load_service_index(cache=str(cache_path))
+            self.assertIsInstance(loaded_compact, CompactRankedIndex)
+            self.assertEqual(loaded_source, str(cache_path))
             jsonl_path = Path(tmp) / "docs.jsonl"
             with jsonl_path.open("w", encoding="utf-8") as f:
                 for rec in records:
@@ -114,7 +122,7 @@ class TestHybridSearchAndService(unittest.TestCase):
                 self.assertTrue(store.enabled)
                 res = hybrid_search(
                     "doanh nghiệp",
-                    compact,
+                    loaded_compact,
                     k=5,
                     doc_text_getter=store.get_text,
                     doc_title_getter=store.get_title,
