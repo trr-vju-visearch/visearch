@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import sys
 import tempfile
 import threading
+import types
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -35,8 +39,54 @@ _SAMPLE_DOCS: list[tuple[str, str]] = [
     ("Luật dân sự", "Bộ luật dân sự điều chỉnh hợp đồng mua bán tài sản và bồi thường."),
     ("Đất đai", "Pháp luật về đất đai quy định quyền sử dụng đất của công dân."),
     ("Trí tuệ nhân tạo", "Khoa học máy tính trí tuệ nhân tạo và thuật toán tìm kiếm văn bản."),
-    ("Ủy ban", "Uỷ ban nhân dân thành phố Hồ Chí Minh ban hành quyết định hành chính."),
+    (
+        "Ủy ban",
+        "Uỷ ban nhân dân thành phố Hồ Chí Minh ban hành quyết định hành chính.",
+    ),
 ]
+
+
+@contextmanager
+def _load_tv4_engine_loader(repo_root: Path):
+    """Load TV4's config.py and engine_loader.py without importing FastAPI/uvicorn."""
+    backend_src = repo_root / "web_app/backend/src/backend"
+    config_path = backend_src / "config.py"
+    loader_path = backend_src / "adapters/engine_loader.py"
+    added_keys: list[str] = []
+
+    def _register(name: str, mod: types.ModuleType) -> None:
+        sys.modules[name] = mod
+        added_keys.append(name)
+
+    try:
+        pkg = types.ModuleType("_tv4_backend")
+        pkg.__path__ = [str(backend_src)]
+        _register("_tv4_backend", pkg)
+
+        cfg_spec = importlib.util.spec_from_file_location(
+            "_tv4_backend.config", config_path
+        )
+        assert cfg_spec is not None and cfg_spec.loader is not None
+        cfg_mod = importlib.util.module_from_spec(cfg_spec)
+        _register("_tv4_backend.config", cfg_mod)
+        cfg_spec.loader.exec_module(cfg_mod)
+
+        adapters_pkg = types.ModuleType("_tv4_backend.adapters")
+        adapters_pkg.__path__ = [str(backend_src / "adapters")]
+        _register("_tv4_backend.adapters", adapters_pkg)
+
+        ldr_spec = importlib.util.spec_from_file_location(
+            "_tv4_backend.adapters.engine_loader", loader_path
+        )
+        assert ldr_spec is not None and ldr_spec.loader is not None
+        ldr_mod = importlib.util.module_from_spec(ldr_spec)
+        _register("_tv4_backend.adapters.engine_loader", ldr_mod)
+        ldr_spec.loader.exec_module(ldr_mod)
+
+        yield ldr_mod
+    finally:
+        for key in reversed(added_keys):
+            sys.modules.pop(key, None)
 
 
 class TestIntegrationTV1TV2TV3(unittest.TestCase):
@@ -409,6 +459,212 @@ class TestIntegrationTV1TV2TV3(unittest.TestCase):
             if hq == "luậtt doanh nghiệp":
                 self.assertIn("luậtt", res_tv1["spell_corrections"])
                 self.assertIn("luật", res_tv1["fuzzy_terms"])
+
+    def test_tv4_external_engine_runtime_compatibility(self) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        engine_loader_path = (
+            repo_root / "web_app/backend/src/backend/adapters/engine_loader.py"
+        )
+        if not engine_loader_path.is_file():
+            self.skipTest("web_app/backend/src/backend/adapters/engine_loader.py không tồn tại")
+
+        from docx import Document
+        import pymupdf
+
+        with _load_tv4_engine_loader(repo_root) as loader_mod:
+            ExternalEngineRuntime = loader_mod.ExternalEngineRuntime
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                index_dir = tmp_path / "index_state"
+                runtime = ExternalEngineRuntime(repo_root, index_dir)
+                self.assertFalse(runtime.is_mock)
+
+                # Fresh boot starts empty (0 docs).
+                stats0 = runtime.get_stats_snapshot()
+                self.assertEqual(stats0["active_docs"], 0)
+                self.assertIsNone(stats0["live_codecs"])
+                for empty_mode in ("bm25", "boolean"):
+                    res_empty = runtime.search(
+                        "luật doanh nghiệp",
+                        mode=empty_mode,
+                        top_k=5,
+                        fuzzy=True,
+                        fuzzy_max_dist=2,
+                        accent_insensitive=False,
+                    )
+                    self.assertEqual(res_empty["status"], "ok")
+                    self.assertEqual(res_empty["total_hits"], 0)
+                    self.assertEqual(res_empty["results"], [])
+
+                # Create and ingest TXT, DOCX (paragraph + table), and PDF.
+                txt_path = tmp_path / "legal.txt"
+                txt_path.write_text(
+                    "Nghị định quy định luật thuế thu nhập doanh nghiệp nhà nước "
+                    "<script>alert(1)</script>.",
+                    encoding="utf-8",
+                )
+
+                docx_path = tmp_path / "policy.docx"
+                doc = Document()
+                doc.add_paragraph(
+                    "Uỷ ban nhân dân ban hành hướng dẫn thuế giá trị gia tăng."
+                )
+                tbl = doc.add_table(rows=1, cols=2)
+                tbl.cell(0, 0).text = "Cơ quan"
+                tbl.cell(0, 1).text = "Bộ Tài chính"
+                doc.save(str(docx_path))
+
+                pdf_path = tmp_path / "paper.pdf"
+                pdf = pymupdf.open()
+                page = pdf.new_page()
+                page.insert_text(
+                    (72, 72), "ViSearch inverted index retrieval benchmark document 2026"
+                )
+                pdf.save(str(pdf_path))
+                pdf.close()
+
+                ingested = [
+                    (txt_path, "Legal TXT"),
+                    (docx_path, "Policy DOCX"),
+                    (pdf_path, "Paper PDF"),
+                ]
+                for expected_id, (path, title) in enumerate(ingested):
+                    extracted = runtime.extract_file_text(path)
+                    doc_id, tok_cnt = runtime.add_document(extracted, title=title)
+                    self.assertEqual(doc_id, expected_id)
+                    self.assertGreater(tok_cnt, 0)
+
+                # BM25 free-text + XSS escaping + populated AST for visualizer.
+                res_bm25 = runtime.search(
+                    "thuế thu nhập doanh nghiệp",
+                    mode="bm25",
+                    top_k=5,
+                    fuzzy=True,
+                    fuzzy_max_dist=2,
+                    accent_insensitive=False,
+                )
+                self.assertEqual(res_bm25["status"], "ok")
+                self.assertEqual(res_bm25["doc_ids"][0], 0)
+                top_snip = res_bm25["results"][0]["snippet_html"]
+                self.assertIn("<mark>", top_snip)
+                self.assertNotIn("<script>", top_snip)
+                self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", top_snip)
+                self.assertIsNotNone(res_bm25["ast_raw"])
+                self.assertIsNotNone(res_bm25["ast_optimized"])
+
+                # TF-IDF accent-insensitive search hits DOCX table & paragraph.
+                res_tfidf = runtime.search(
+                    "uy ban nhan dan bo tai chinh",
+                    mode="tfidf",
+                    top_k=5,
+                    fuzzy=False,
+                    fuzzy_max_dist=2,
+                    accent_insensitive=True,
+                )
+                self.assertEqual(res_tfidf["status"], "ok")
+                self.assertIn(1, res_tfidf["doc_ids"])
+
+                # BK-Tree fuzzy expansion on free-text BM25.
+                res_fuzzy = runtime.search(
+                    "thuếe doanh nghiệp",
+                    mode="bm25",
+                    top_k=5,
+                    fuzzy=True,
+                    fuzzy_max_dist=2,
+                    accent_insensitive=False,
+                )
+                self.assertEqual(res_fuzzy["status"], "ok")
+                self.assertIn("thuếe", res_fuzzy["spell_corrections"])
+                self.assertIn("thuế", res_fuzzy["fuzzy_terms"])
+
+                # Boolean phrase + NOT.
+                res_bool = runtime.search(
+                    '"thuế thu nhập" AND NOT "ngân sách"',
+                    mode="boolean",
+                    top_k=5,
+                    fuzzy=False,
+                    fuzzy_max_dist=2,
+                    accent_insensitive=False,
+                )
+                self.assertEqual(res_bool["status"], "ok")
+                self.assertEqual(res_bool["doc_ids"], [0])
+                self.assertIsNotNone(res_bool["ast_raw"])
+                self.assertIsNotNone(res_bool["ast_optimized"])
+
+                # Syntax error & empty query edge cases.
+                res_syn = runtime.search(
+                    "thuế AND (",
+                    mode="boolean",
+                    top_k=5,
+                    fuzzy=False,
+                    fuzzy_max_dist=2,
+                    accent_insensitive=False,
+                )
+                self.assertEqual(res_syn["status"], "error")
+                self.assertIsInstance(res_syn["error_pos"], int)
+                self.assertGreaterEqual(res_syn["error_pos"], 0)
+
+                res_blank = runtime.search(
+                    "",
+                    mode="bm25",
+                    top_k=5,
+                    fuzzy=True,
+                    fuzzy_max_dist=2,
+                    accent_insensitive=False,
+                )
+                self.assertEqual(res_blank["status"], "error")
+                self.assertEqual(res_blank["error_pos"], 0)
+
+                # Live codec stats computed across all 3 codecs.
+                stats_live = runtime.get_stats_snapshot()
+                self.assertEqual(stats_live["active_docs"], 3)
+                self.assertEqual(stats_live["deleted_docs"], 0)
+                live_codecs = stats_live["live_codecs"]
+                self.assertIsNotNone(live_codecs)
+                for codec in ("elias_fano", "vbyte", "roaring"):
+                    self.assertGreater(live_codecs[codec]["bytes"], 0)
+                    self.assertGreater(live_codecs[codec]["bpe"], 0)
+
+                # Delete doc 0 (tombstone).
+                self.assertTrue(runtime.delete_document(0))
+                res_after_del = runtime.search(
+                    "doanh nghiệp",
+                    mode="bm25",
+                    top_k=5,
+                    fuzzy=False,
+                    fuzzy_max_dist=2,
+                    accent_insensitive=False,
+                )
+                self.assertNotIn(0, res_after_del["doc_ids"])
+                stats_del = runtime.get_stats_snapshot()
+                self.assertEqual(stats_del["active_docs"], 2)
+                self.assertEqual(stats_del["deleted_docs"], 1)
+
+                # Reload from disk and confirm hydrated text snippets survive restart.
+                runtime2 = ExternalEngineRuntime(repo_root, index_dir)
+                stats_reload = runtime2.get_stats_snapshot()
+                self.assertEqual(stats_reload["active_docs"], 2)
+                self.assertEqual(stats_reload["deleted_docs"], 1)
+                res_reload_del = runtime2.search(
+                    "doanh nghiệp",
+                    mode="bm25",
+                    top_k=5,
+                    fuzzy=False,
+                    fuzzy_max_dist=2,
+                    accent_insensitive=False,
+                )
+                self.assertNotIn(0, res_reload_del["doc_ids"])
+                res_reload_ok = runtime2.search(
+                    "ủy ban",
+                    mode="bm25",
+                    top_k=5,
+                    fuzzy=False,
+                    fuzzy_max_dist=2,
+                    accent_insensitive=False,
+                )
+                self.assertEqual(res_reload_ok["status"], "ok")
+                self.assertEqual(res_reload_ok["doc_ids"], [1])
+                self.assertIn("<mark>", res_reload_ok["results"][0]["snippet_html"])
 
 
 if __name__ == "__main__":
