@@ -160,6 +160,27 @@ def compute_eval_summary_from_sqlite(conn: sqlite3.Connection, k: int = 10) -> d
             }
         )
 
+    meta_row = conn.execute(
+        "SELECT value FROM eval_meta WHERE key = 'judgments_origin'"
+    ).fetchone()
+    if meta_row is not None:
+        data_origin = str(meta_row["value"])
+    else:
+        sample = conn.execute(
+            "SELECT MIN(doc_id) AS min_id, COUNT(*) AS cnt FROM eval_judgments WHERE qid = 'Q01'"
+        ).fetchone()
+        data_origin = (
+            "seeded_demo_baseline"
+            if sample and sample["min_id"] == 1001 and sample["cnt"] == 20
+            else "imported_pooled_judgments"
+        )
+    is_seeded = data_origin == "seeded_demo_baseline"
+    notes = (
+        "Seeded deterministic demo baseline for pipeline verification (import dual-annotator CSV via `visearch-eval-pool --action import` to replace with live judgments)."
+        if is_seeded
+        else "Imported dual-annotator pooled relevance judgments."
+    )
+
     return {
         "num_queries": len(queries),
         "k": k,
@@ -174,4 +195,7 @@ def compute_eval_summary_from_sqlite(conn: sqlite3.Connection, k: int = 10) -> d
             "interpretation": interpret_kappa(graded_k),
         },
         "by_category": by_category,
+        "data_origin": data_origin,
+        "is_seeded_baseline": is_seeded,
+        "notes": notes,
     }

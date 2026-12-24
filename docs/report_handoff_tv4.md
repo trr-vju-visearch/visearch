@@ -1,9 +1,10 @@
 # Báo cáo Tổng hợp & Hướng dẫn Tích hợp Thành viên 4 (ViSearch Web Application)
 
-Tài liệu đặc tả kiến trúc, hợp đồng giao tiếp và hướng dẫn vận hành phân hệ ứng dụng Web Full-Stack (`web_app/`) dành cho **Đề tài 04 – ViSearch (Máy tìm kiếm văn bản tiếng Việt với Chỉ mục Ngược nén)**. Cập nhật ngày **2026-12-23**.
+Tài liệu đặc tả kiến trúc, hợp đồng giao tiếp và hướng dẫn vận hành phân hệ ứng dụng Web Full-Stack (`web_app/`) dành cho **Đề tài 04 – ViSearch (Máy tìm kiếm văn bản tiếng Việt với Chỉ mục Ngược nén)**. Cập nhật ngày **2026-12-24**.
 
 > Tài liệu kỹ thuật kèm theo:
 > - Số liệu đánh giá IR, hệ số đồng thuận Cohen's Kappa & đối chiếu Lucene (Pyserini): [`docs/report_tv4_experiments.md`](report_tv4_experiments.md)
+> - Bộ tài liệu minh họa kiểm thử giao diện (`seed_demo.py`): [`docs/report_tv4_demo_data.md`](report_tv4_demo_data.md)
 
 ---
 
@@ -15,9 +16,9 @@ Tài liệu đặc tả kiến trúc, hợp đồng giao tiếp và hướng d�
 | **Trực quan hóa AST (Svelte Flow)** | `web_app/frontend/src/lib/components/query-tree/` | **Xong.** Xây dựng trên `@xyflow/svelte` v2, bố cục cây phân cấp tự động từ JSON `ast_raw` và `ast_optimized`, hỗ trợ chế độ xem **Song song (Side-by-side)**, **Trước tối ưu (Before)** và **Sau tối ưu (After)** minh họa đẩy `NOT` theo De Morgan về NNF, phép hiệu `A \ B` và sắp xếp giao theo `df` tăng dần. |
 | **Xác thực GitHub Org Owner** | `web_app/frontend/src/lib/server/auth.ts`, `hooks.server.ts`, `web_app/backend/src/backend/auth.py` | **Xong.** BetterAuth + GitHub OAuth (`read:org` scope) kiểm tra tư cách **Owner (`role == "admin"`, `state == "active"`)** của tổ chức **`trr-vju-visearch`** *ngay trong callback OAuth trước khi lưu user/session hay phát hành cookie*. Người dùng không phải owner không bao giờ nhận token lưu trữ và được chuyển hướng tới `/unauthorized`. Backend FastAPI xác thực kép qua chữ ký HMAC-SHA256 và bảng `session` + `user` trong SQLite. |
 | **Chống tấn công XSS (`<mark>`)** | `web_app/frontend/src/lib/utils/sanitize.ts` | **Xong.** Bộ lọc danh sách trắng nghiêm ngặt (`sanitizeSnippetHtml`) loại bỏ toàn bộ thẻ và thuộc tính HTML ngoại trừ cặp `<mark>` / `</mark>` nguyên bản trước khi kết xuất bằng `{@html ...}` (phòng thủ kép cùng bộ tạo trích đoạn của TV3). |
-| **Backend API & Thin Adapters (R1, R2, R6)** | `web_app/backend/src/backend/` | **Xong.** FastAPI đóng vai trò tầng dịch vụ trung gian tách biệt hoàn toàn với lõi tìm kiếm tại `visearch-dev` (`core_index`, `query_engine`, `vn_ranker`, `shared`). Ghép nối từng tuyến API qua Thin Adapters, khởi tạo chỉ mục rỗng (`0` văn bản) khi khởi động mới và lưu bền vững các phân đoạn delta/tombstone khi quản trị viên tải lên hoặc xóa tài liệu. |
+| **Backend API & Thin Adapters (R1, R2, R6)** | `web_app/backend/src/backend/` | **Xong.** FastAPI đóng vai trò tầng dịch vụ trung gian tách biệt hoàn toàn với lõi tìm kiếm (`core_index`, `query_engine`, `vn_ranker`, `shared`) và đã kiểm chứng tích hợp in-process TV1+TV2+TV3+TV4 (`tests/test_integration_tv1_tv2_tv3.py` **5/5 PASS**). Trang bị `GET /api/health` gọn nhẹ (`get_health_counts()`), bộ nhớ đệm `live_codecs` tự động làm mới khi thêm/xóa tài liệu, dựng lười `BKTree` chỉ khi truy vấn chứa từ OOV (`df == 0`) kèm `bktree_min_df` co giãn theo quy mô kho, và gộp nén phân đoạn định kỳ (`compact=True` khi vượt ngưỡng `COMPACT_SEGMENT_THRESHOLD = 16` hoặc tỉ lệ tombstone cao). |
 | **Lưu trữ SQLite (Không FTS5)** | `web_app/backend/src/backend/db.py` | **Xong.** SQLite chế độ `WAL` (`busy_timeout = 5000`), kiểm tra tự động đảm bảo **0 bảng FTS3/FTS4/FTS5** (`assert_no_fts`). Chỉ lưu metadata tài liệu (`documents`), nhật ký độ trễ truy vấn (`query_logs`), phiên xác thực BetterAuth và dữ liệu đánh giá IR (`eval_queries`, `eval_judgments`, `eval_runs`). |
-| **Pipeline Đánh giá IR & Lucene (N3, N4)** | `web_app/backend/src/backend/eval/`, `scripts/` | **Xong.** Tính toán trực tiếp `Precision@k`, `MAP`, `nDCG@k` và hệ số **Cohen's Kappa** ($\kappa$) giữa 2 người gán nhãn độc lập trên 52 truy vấn kiểm thử; kèm 3 script CLI độc lập (`lucene_runner.py`, `pooling_n4.py`, `verify_metrics.py`) tái sử dụng đúng bộ tách âm tiết `vn_ranker.normalizer.normalize` của TV3. |
+| **Pipeline Đánh giá IR & Lucene (N3, N4)** | `web_app/backend/src/backend/eval/`, `scripts/`, `tests/` | **Xong.** Tính toán trực tiếp `Precision@k`, `MAP`, `nDCG@k` và hệ số **Cohen's Kappa** ($\kappa$) trên 52 truy vấn kiểm thử; toàn bộ 3 script CLI (`visearch-eval-lucene`, `visearch-eval-pool`, `visearch-eval-verify`), script nạp dữ liệu demo (`seed_demo.py`) và bộ kiểm thử `tests/test_api_and_eval.py` đều được quản lý trong Git. Phân tách minh bạch nguồn gốc dữ liệu (`data_origin` / `metric_provenance`) giữa bộ nhãn seed kiểm chứng pipeline và dữ liệu gán nhãn/đo thực tế 100k văn bản. |
 | **Đóng gói Docker Compose (R4, R7)** | `web_app/docker-compose.yml`, `frontend/Dockerfile`, `backend/Dockerfile` | **Xong.** Khởi chạy toàn bộ hệ thống bằng 1 lệnh `docker compose up --build` trên mạng nội bộ `visearch-net`. Bind mount SQLite vào thư mục con chuyên biệt `shared/sqlite:/app/data` để bảo toàn các tệp đồng hành `-wal`, `-shm`. |
 
 ---
@@ -33,7 +34,7 @@ Hệ thống tuân thủ nguyên tắc tách biệt nghiêm ngặt 3 tầng:
 
 2. **Tầng Dịch vụ Trung gian & Lưu trữ Metadata (`web_app/backend` – FastAPI, cổng `8000`):**
    - Đảm nhiệm kiểm tra đầu vào, bảo vệ quyền `owner` phía server, đo thời gian thực thi từng chặng bằng `time.perf_counter()` (`parse_ms`, `core_ms`, `snippet_ms`, `total_ms`), ghi nhật ký SQLite và tổng hợp chỉ số đánh giá IR.
-   - Không sao chép hay viết lại bất kỳ thuật toán nào của TV1, TV2, TV3. Thư mục `visearch-dev` được gắn kết ở chế độ **chỉ đọc (`:ro`)** tại `/opt/visearch-engine` và nạp động qua `VISEARCH_ENGINE_PATH`.
+   - Tích hợp trực tiếp **in-process** các module `core_index`, `query_engine`, `vn_ranker` thông qua `ExternalEngineRuntime` (thư mục gốc engine được gắn kết ở chế độ **chỉ đọc (`:ro`)** tại `/opt/visearch-engine` và tự động nhận diện qua `VISEARCH_ENGINE_PATH`), không sao chép hay viết lại bất kỳ thuật toán nào của TV1, TV2, TV3. Trong khi đó, dịch vụ HTTP nội bộ độc lập của TV3 (`python -m vn_ranker.service`, cổng `127.0.0.1:8001`) vẫn hoạt động song song cho các kịch bản nạp trực tiếp `index_100k.pkl` / `corpus_100k.jsonl.gz` độc lập.
 
 3. **Tầng Lõi Tìm kiếm (`visearch-dev` – TV1, TV2, TV3):**
    - **TV1 (`core_index`):** `ViSearchIndex`, nén `EliasFanoList` / `VByteList` / `SimpleRoaringBitmap`, chèn phân đoạn delta tăng dần (`add_document`) và đánh dấu xóa qua bitset `Bitset64` (`delete_document`).
@@ -105,7 +106,7 @@ Hệ thống tuân thủ nguyên tắc tách biệt nghiêm ngặt 3 tầng:
 
 | Phương thức & Đường dẫn | Quyền truy cập | Mô tả & Tích hợp Module `visearch-dev` |
 | :--- | :--- | :--- |
-| `GET /api/health` | Công khai | Kiểm tra trạng thái dịch vụ, chế độ kết nối engine (`visearch_dev_external`), số lượng tài liệu hiệu lực/đã xóa và đường dẫn SQLite. |
+| `GET /api/health` | Công khai | Kiểm tra trạng thái dịch vụ gọn nhẹ qua `get_health_counts()` (`ViSearchIndex.get_stats()`, không mã hóa lại từ vựng qua 3 codec), chế độ kết nối engine (`visearch_dev_external`), số lượng tài liệu hiệu lực/đã xóa và đường dẫn SQLite. |
 | `GET /api/search`<br>`POST /api/search` | Công khai | Nhận `query`, `mode` (`boolean` \| `bm25` \| `tfidf`), `top_k`, `fuzzy`, `fuzzy_max_dist` ($\delta \in \{1, 2\}$), `accent_insensitive`. Gọi `hybrid_search` + `BooleanQueryService` + `parse_boolean_query`/`optimize_ast`, làm giàu metadata từ bảng `documents`, ghi `query_logs` và trả kết quả khớp schema `shared/ast_schema_sample.json`. |
 | `GET /api/documents` | **Owner (`trr-vju-visearch`)** | Trả danh sách tài liệu phân trang (`page`, `page_size`, lọc `status`) cùng tổng số bản ghi `active` / `deleted` từ SQLite. |
 | `POST /api/documents/upload` | **Owner (`trr-vju-visearch`)** | Nhận tệp `PDF` / `DOCX` / `TXT` qua `multipart/form-data`; gọi `vn_ranker.readers.read_document` bóc tách văn bản chuẩn NFC, đưa qua `TV1RankedAdapter.add_document` (chèn phân đoạn delta của `ViSearchIndex`), làm mới `BKTree`, lưu phân đoạn xuống đĩa và ghi metadata vào SQLite `documents`. |
@@ -142,11 +143,13 @@ Trong `web_app/docker-compose.yml`, cơ sở dữ liệu SQLite được gắn k
 
 ```yaml
 volumes:
-  - C:/Users/Baconway/Documents/visearch-web-branch/shared/sqlite:/app/data
-  - C:/Users/Baconway/Documents/visearch-web-branch/shared/uploads:/app/storage/uploads
-  - C:/Users/Baconway/Documents/visearch-web-branch/shared/index_state:/app/storage/index
-  - C:/Users/Baconway/Documents/visearch-dev:/opt/visearch-engine:ro
+  - ../shared/sqlite:/app/data
+  - ../shared/uploads:/app/storage/uploads
+  - ../shared/index_state:/app/storage/index
+  - ${VISEARCH_ENGINE_PATH:-..}:/opt/visearch-engine:ro
 ```
+
+*(Mặc định `${VISEARCH_ENGINE_PATH:-..}` trỏ thẳng về gốc kho mã hợp nhất; nếu chạy trên nhánh tách rời đặt cạnh thư mục `visearch-dev`, chỉ cần đặt `VISEARCH_ENGINE_PATH=../../visearch-dev` trong `web_app/.env`.)*
 
 Cách gắn kết thư mục con `shared/sqlite:/app/data` (thay vì mount lẻ một tệp `.db` hay đặt ngay tại gốc `shared/`) giúp:
 1. Giữ thư mục `shared/` gọn gàng, không xung đột với các tệp hợp đồng mã nguồn (`shared/interfaces.py`, `shared/ast_schema_sample.json`).

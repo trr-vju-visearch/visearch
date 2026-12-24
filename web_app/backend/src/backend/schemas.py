@@ -162,6 +162,9 @@ class EvalMetricsResponse(BaseModel):
     ndcg_at_k: float
     cohen_kappa: CohenKappaSummaryModel
     by_category: list[CategoryEvalSummaryModel]
+    data_origin: str = "seeded_demo_baseline"
+    is_seeded_baseline: bool = True
+    notes: str = ""
 
 
 class BenchmarkSystemRowModel(BaseModel):
@@ -174,6 +177,8 @@ class BenchmarkSystemRowModel(BaseModel):
     ndcg_at_10: float
     precision_at_10: float | None = None
     map_score: float | None = None
+    data_origin: str = "hybrid_tv3_verified_and_reference"
+    metric_provenance: dict[str, str] = Field(default_factory=dict)
     created_at: str
 
 
@@ -192,3 +197,6 @@ class BenchmarkTargetsCheckModel(BaseModel):
 class EvalBenchmarkResponse(BaseModel):
     rows: list[BenchmarkSystemRowModel]
     targets: BenchmarkTargetsCheckModel | None = None
+    data_origin: str = "hybrid_tv3_verified_and_reference"
+    is_seeded_baseline: bool = True
+    notes: str = ""
