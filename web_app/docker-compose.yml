@@ -1,0 +1,94 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: visearch-backend:latest
+    container_name: visearch-backend
+    restart: unless-stopped
+    env_file:
+      - path: ./frontend/.env
+        required: false
+      - path: ./.env
+        required: false
+    environment:
+      VISEARCH_DATA_DIR: /app/data
+      VISEARCH_DB_FILENAME: visearch.db
+      VISEARCH_UPLOADS_DIR: /app/storage/uploads
+      VISEARCH_INDEX_DIR: /app/storage/index
+      VISEARCH_ENGINE_PATH: /opt/visearch-engine
+      GITHUB_ORG_NAME: ${GITHUB_ORG_NAME:-trr-vju-visearch}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    volumes:
+      - C:/Users/Baconway/Documents/visearch-web-branch/shared/sqlite:/app/data
+      - C:/Users/Baconway/Documents/visearch-web-branch/shared/uploads:/app/storage/uploads
+      - C:/Users/Baconway/Documents/visearch-web-branch/shared/index_state:/app/storage/index
+      - C:/Users/Baconway/Documents/visearch-dev:/opt/visearch-engine:ro
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/app/.venv/bin/python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - visearch-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: visearch-frontend:latest
+    container_name: visearch-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    env_file:
+      - path: ./frontend/.env
+        required: false
+      - path: ./.env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      PROTOCOL_HEADER: x-forwarded-proto
+      HOST_HEADER: x-forwarded-host
+      ADDRESS_HEADER: x-visearch-client-ip
+      BODY_SIZE_LIMIT: 32M
+      DATABASE_URL: /app/data/visearch.db
+      DOCKER_ORIGIN: ${DOCKER_ORIGIN:-http://localhost:3000}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost:*,127.0.0.1:*,[::1]:*,*.trycloudflare.com,*.*}
+      FORCE_SECURE_COOKIES: ${FORCE_SECURE_COOKIES:-false}
+      FASTAPI_URL: http://backend:8000
+      GITHUB_ORG_NAME: ${GITHUB_ORG_NAME:-trr-vju-visearch}
+    volumes:
+      - C:/Users/Baconway/Documents/visearch-web-branch/shared/sqlite:/app/data
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/login').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - visearch-net
+
+networks:
+  visearch-net:
+    name: visearch-net
+    driver: bridge

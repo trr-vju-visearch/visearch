@@ -1,6 +1,6 @@
 # Báo cáo Tổng hợp & Hướng dẫn Tích hợp Thành viên 3 (ViSearch)
 
-Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướng dẫn tích hợp dành cho **TV1 (`core_index/`)**, **TV2 (`query_engine/`)** và **TV4 (`web_app/`)**. Cập nhật ngày **2026-12-23**.
+Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướng dẫn tích hợp dành cho **TV1 (`core_index/`)**, **TV2 (`query_engine/`)** và **TV4 (`web_app/`)**. Cập nhật ngày **2026-12-24**.
 
 > Tài liệu kỹ thuật kèm theo:
 > - Chứng minh toán học T5 (WAND): [`docs/proof_T5_wand.md`](proof_T5_wand.md)
@@ -21,9 +21,9 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 | Hiệu năng top-10 (N3 < 30 ms) | `tests/bench_wand_100k.py` | **ĐẠT.** C++17 WAND (100 truy vấn, 100k docs): **`p50=2.69 ms`**, **`p95=6.07 ms`**, `p99=7.73 ms`, `mean=2.89 ms`, cắt tỉa **`96.56%`** (nhanh hơn Python `24.8x` ở `p50`). |
 | Snippet tô sáng an toàn XSS (F3) | `vn_ranker/snippet.py` | **Xong.** Cửa sổ trượt 200–300 ký tự, hỗ trợ có dấu / không dấu / dấu cũ-mới / `fuzzy_terms`, escape HTML chống XSS. |
 | Dịch vụ HTTP nội bộ cho TV4 | `vn_ranker/service.py`, `tests/test_service.py` | **Xong.** Stdlib `ThreadingHTTPServer` (`127.0.0.1:8001`), hỗ trợ nạp cả `CompactRankedIndex` (`--cache`) lẫn `core_index.ViSearchIndex` (`--tv1-index`), nạp cache `1.59 s` + `gc.freeze()`, trả trường `error_pos` khớp TV2 khi lỗi cú pháp, tích hợp lazy `BooleanQueryService` + `BK-Tree` (`fuzzy_terms`, `GET fuzzy=1\|0`, `POST enable_fuzzy`, `--no-fuzzy`, `--bktree-min-df`, `GET /health` trả `fuzzy_enabled`), chấm ứng viên Boolean qua C++17 `_wand_cpp.rank_candidates`. **WAND (20 truy vấn):** `p50=3.69 ms`, `p95=10.45 ms`, `mean=4.02 ms`, `max=11.12 ms`. **Boolean (5 truy vấn):** `p50=6.76 ms`, `p95=7.64 ms`, `mean=5.43 ms`, `max=7.64 ms` (truy vấn cực rộng `của OR và OR là` `99.780` hits: `20.10 ms`). Hỗ trợ `titles` dạng `dict` lẫn `list`. |
-| Tích hợp trực tiếp TV1 + TV2 + TV3 | `tests/test_integration_tv1_tv2_tv3.py`, `vn_ranker/tv1_adapter.py`, `tests/test_tv1_adapter.py` | **PASS.** Sau PR #15 (`011f441`), `core_index.ViSearchIndex` kết nối **trực tiếp** vào `wand_search()`, `hybrid_search()`, `BooleanQueryService`, `load_service_index()` và `create_http_server()` (không cần bọc adapter): **`tests/test_integration_tv1_tv2_tv3.py` 4/4 PASS** (đủ 3 codec `elias_fano`/`vbyte`/`roaring`, trước & sau `merge_segments()`, `PhraseNode`, `BK-Tree`, `error_pos`, `JsonlDocStore`, 100 doc thật từ `corpus_1k.jsonl` + 5 tombstone). `TV1RankedAdapter` vẫn giữ để tương thích ngược (**9/9 PASS**, 0 skipped). |
+| Tích hợp trực tiếp TV1 + TV2 + TV3 & tương thích TV4 | `tests/test_integration_tv1_tv2_tv3.py`, `vn_ranker/tv1_adapter.py`, `tests/test_tv1_adapter.py` | **PASS.** Sau PR #15 (`011f441`), `core_index.ViSearchIndex` kết nối **trực tiếp** vào `wand_search()`, `hybrid_search()`, `BooleanQueryService`, `load_service_index()` và `create_http_server()` (không cần bọc adapter); sau PR #18 (`3c92ebe`), đã kiểm chứng tương thích thực tế với `ExternalEngineRuntime` của TV4 (`web_app/backend/src/backend/adapters/engine_loader.py`): **`tests/test_integration_tv1_tv2_tv3.py` 5/5 PASS** (đủ 3 codec `elias_fano`/`vbyte`/`roaring`, trước & sau `merge_segments()`, `PhraseNode`, `BK-Tree`, `error_pos`, `JsonlDocStore`, 100 doc thật từ `corpus_1k.jsonl` + 5 tombstone, vòng đời `.txt`/`.docx`/`.pdf` và persistence của `ExternalEngineRuntime`). `TV1RankedAdapter` vẫn giữ để tương thích ngược (**9/9 PASS**, 0 skipped). |
 | Harness đối chiếu N4 | `tests/eval_n4_ndcg.py`, `tests/test_n4_eval.py` | **ĐẠT (PASS).** 50 truy vấn `Q01..Q50` (100k docs, ViSearch `p50=2.68 ms` / `p95=5.09 ms` vs Pyserini 2.5.0 / Anserini 2.4.0 Lucene BM25): **`\|Δ nDCG@10\| = 0.0022`** (ngưỡng `≤ 0.01`; `ViSearch=0.9413`, `Pyserini=0.9391` trên `524` pooled silver qrels), `Proxy nDCG@10=0.9875`, `Top-10 Recall=0.9520`, `Top-10 Jaccard=0.9145`, `Mean Score Ratio=2.1884` (kỳ vọng `≈ 2.20`). |
-| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **86/86 unittest PASS, 0 skipped** (`10.296 s`, 0 fail, 0 error; gồm `tests/test_member1.py` 11/11, `tests/test_tv1_adapter.py` 9/9 và `tests/test_integration_tv1_tv2_tv3.py` 4/4) + **2.000/2.000 PASS** (`670.4 ms`). |
+| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **87/87 unittest PASS, 0 skipped** (`9.985 s`, 0 fail, 0 error; gồm `tests/test_member1.py` 11/11, `tests/test_tv1_adapter.py` 9/9 và `tests/test_integration_tv1_tv2_tv3.py` 5/5) + **2.000/2.000 PASS** (`671.3 ms`). |
 
 ---
 
@@ -82,11 +82,20 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
    - `vn_ranker/service.py` đã bổ sung trường `error_pos` trong phản hồi lỗi cú pháp để khớp `query_engine/service.py` và `docs/report_handoff_tv2.md`.
    - **Còn lại cần TV2 xử lý:** Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` (giữ nguyên 6 hàm gốc của `SearchIndexInterface`) và đổi `vn_ranker/interfaces.py` thành re-export để thống nhất hợp đồng giữa `core_index/` và `vn_ranker/`.
 
-### 2.3. Dành cho TV4 (`web_app/` — NestJS + SvelteKit)
-1. **Phương án kết nối NestJS ↔ Python:**
-   - **HTTP nội bộ (`127.0.0.1:8001`, khuyến nghị):** Nạp `data/index_100k.pkl` **1 lần** (`~1.59 s`), phục vụ mỗi truy vấn WAND **`p50=3.69 ms`** (`p95=10.45 ms`) và Boolean **`p50=6.76 ms`** (`max=7.64 ms`), giữ trọn mục tiêu N3 (`< 30 ms`). Đánh đổi: cần chạy 2 tiến trình khi demo và cấu hình health-check/timeout phía NestJS.
-   - **Spawn subprocess Python mỗi request (không khuyến nghị):** Mỗi truy vấn tốn tối thiểu `~1.59 s` chỉ để nạp cache → vỡ chỉ tiêu N3 (`< 30 ms`).
-2. **Khởi chạy dịch vụ HTTP nội bộ:**
+### 2.3. Dành cho TV4 (`web_app/` — FastAPI + SvelteKit)
+1. **Kiến trúc tích hợp hiện tại (sau PR #18, `3c92ebe`):**
+   - TV4 đã chuyển backend sang Python **FastAPI** (`web_app/backend/src/backend/`) và nạp **trực tiếp in-process** các module `core_index`, `query_engine`, `vn_ranker` thông qua `ExternalEngineRuntime` (`web_app/backend/src/backend/adapters/engine_loader.py`: gọi `normalize`, `read_document`, `hybrid_search`, `TV1RankedAdapter`).
+   - Dịch vụ HTTP nội bộ stdlib (`vn_ranker/service.py`, `127.0.0.1:8001`) vẫn được giữ lại làm tùy chọn chạy độc lập cho kho `100.000` văn bản (`--cache data/index_100k.pkl`: WAND **`p50=3.69 ms`**, `p95=10.45 ms`; Boolean **`p50=6.76 ms`**, `max=7.64 ms`) hoặc thư mục chỉ mục TV1 (`--tv1-index`).
+2. **Kết quả kiểm thử tương thích thực tế (PASS):**
+   - Đã kiểm chứng toàn bộ **13 đường import** trong `engine_loader.py`, chữ ký `hybrid_search(...)` (gồm `_bktree_lock`, `enable_fuzzy`, `max_fuzzy_dist`, `doc_text_getter`, `doc_title_getter`), `TV1RankedAdapter(store_docs=True)` (tự ủy quyền thống kê/upper-bound xuống `ViSearchIndex`), phòng thủ kép XSS `<mark>` (`vn_ranker/snippet.py` ↔ `sanitize.ts`), và vòng đời thực tế: khởi động rỗng `0` doc, nạp `.txt`/`.docx`/`.pdf` (cả bảng DOCX), tìm kiếm `bm25`/`tfidf`/`boolean`/`PhraseNode`/`BK-Tree`/không dấu/`error_pos`, thống kê 3 codec sống, xóa tombstone và nạp lại sau khởi động lại (`tests/test_integration_tv1_tv2_tv3.py`: **5/5 PASS**).
+   - *Lưu ý nhỏ:* `hybrid_search()` đã trả sẵn `error_pos` khi có lỗi cú pháp (từ PR #16), nên `engine_loader.py` chỉ cần parse lại làm fallback khi `res.get("error_pos") is None`.
+3. **5 điểm kỹ thuật phía TV4 cần xử lý / làm rõ:**
+   1. **Đường dẫn tuyệt đối gắn cứng môi trường cục bộ:** `web_app/docker-compose.yml` (mục `volumes`), `web_app/backend/.env.example` (`VISEARCH_ENGINE_PATH`) và ví dụ mục 5.2 trong `docs/report_handoff_tv4.md` đang gắn đường dẫn tuyệt đối cục bộ → đổi sang đường dẫn tương đối (`../shared/sqlite:/app/data`, `../shared/uploads:/app/storage/uploads`, `../shared/index_state:/app/storage/index`, `${VISEARCH_ENGINE_PATH:-..}:/opt/visearch-engine:ro`) để chạy đa nền tảng.
+   2. **Thiếu mã nguồn 3 CLI đánh giá & test được khai báo:** `web_app/backend/pyproject.toml` khai báo 3 entry-point (`backend.scripts.lucene_runner:main`, `backend.scripts.pooling_n4:main`, `backend.scripts.verify_metrics:main`) và `docs/report_tv4_experiments.md` dẫn chứng `tests/test_api_and_eval.py`, nhưng thư mục `web_app/backend/src/backend/scripts/` chưa được commit và `web_app/backend/tests/` đang bị bỏ qua bởi dòng `/tests/` trong `web_app/backend/.gitignore` → cần bổ sung lên Git (hoặc bỏ khai báo entry-point tương ứng) để lệnh `uv run` chạy được.
+   3. **Dựng `BKTree` sớm trên nhánh WAND tự do & `bktree_min_df=1`:** Trong `engine_loader.py` (đoạn bổ sung `ast_raw`/`ast_optimized` cho truy vấn WAND tự do), `boolean_service.get_bktree()` đang được gọi vô điều kiện mỗi khi `fuzzy=True` kể cả khi mọi từ đều có `df > 0`, với `bktree_min_df=1` → nên kiểm tra có từ OOV (`df == 0`) trước khi gọi `get_bktree()` và nâng `bktree_min_df` (ví dụ `>= 5` khi `num_docs >= 10.000`) để tránh chậm/tốn RAM khi tăng quy mô chỉ mục.
+   4. **Hiệu năng `GET /api/health` & phân mảnh segment khi upload:** `GET /api/health` (được Docker healthcheck gọi mỗi 10 s) gọi `get_stats_snapshot()`, giữ `self._lock` và mã hóa lại toàn bộ từ vựng qua cả 3 codec (`VByte`, `Elias-Fano`, `Roaring`) → nên lấy `active_docs`/`deleted_docs` trực tiếp từ `vi_index.get_stats()` cho `/api/health` và cache `live_codecs` (chỉ xóa cache khi `add_document`/`delete_document`). Đồng thời, mỗi lần `add_document()` gọi `save_to_disk(..., compact=False)` tạo thêm segment mới và ghi lại toàn bộ segment cũ (`O(N^2)`) → cân nhắc gọi định kỳ `merge_segments()` / `compact=True`.
+   5. **Phân tách rõ dữ liệu seed minh họa và số liệu thực đo trong `db.py` & `docs/report_tv4_experiments.md`:** `eval_judgments` (`1.040` cặp, `Cohen's Kappa = 0.8389`, `P@10 = 0.9192`, `MAP = 0.9471`, `nDCG@10 = 0.9773` ở Bảng 1–2) hiện được sinh bằng công thức cố định trong `seed_eval_baseline_if_empty()` của `web_app/backend/src/backend/db.py`, chưa phải qrels gán nhãn thực từ `corpus_100k.jsonl.gz`. Tương tự, Bảng 3–4 và `eval_runs` ghép số liệu 100k đã kiểm chứng của TV3 (`p50=2.68 ms`, `p95=5.09 ms`, `nDCG@10=0.9413` vs `0.9391`) cùng một số con số chưa có phép đo 100k tương ứng (`ViSearch 118.4 MB` / `5.00 bpp`, Lucene `p50=1.95 ms` / `p95=4.12 ms` / `96.2 MB` / `P@10` / `MAP`) → cần gắn nhãn nguồn rõ ràng hoặc chạy đo thực tế trước khi ghép báo cáo tổng kết nhóm.
+4. **Tùy chọn dịch vụ HTTP nội bộ độc lập (`vn_ranker/service.py` — `127.0.0.1:8001`):**
    ```bash
    # Trên 100k docs (tệp .jsonl.gz không random-seek được nên snippet fallback về title)
    .venv/bin/python -m vn_ranker.service --cache data/index_100k.pkl --host 127.0.0.1 --port 8001
@@ -97,15 +106,7 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
    # Nạp trực tiếp thư mục chỉ mục TV1 (hỗ trợ đầy đủ truy vấn cụm từ "...")
    .venv/bin/python -m vn_ranker.service --tv1-index <thư_mục_vi_search_index> --corpus data/corpus_1k.jsonl --host 127.0.0.1 --port 8001
    ```
-3. **Ví dụ `curl`:**
-   ```bash
-   curl -s "http://127.0.0.1:8001/health"
-   curl -sG "http://127.0.0.1:8001/search" --data-urlencode "q=luật doanh nghiệp nhà nước" --data-urlencode "k=10"
-   curl -s -X POST "http://127.0.0.1:8001/search" \
-     -H "Content-Type: application/json" \
-     -d '{"query":"doanh nghiệp AND NOT thuế","k":10,"mode":"auto","model":"bm25","accent_sensitive":true}'
-   ```
-4. **Mẫu JSON response thực tế đo trên `data/index_100k.pkl`:**
+   Mẫu JSON trả về (khớp `shared/ast_schema_sample.json`, `GET /health`, `GET/POST /search`):
    - `GET /health` (`200`):
      ```json
      { "status": "ok", "num_docs": 100000, "avg_doc_length": 528.98635, "cpp_wand_enabled": true, "fuzzy_enabled": true }
@@ -143,8 +144,6 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
        "metrics": { "parse_ms": 0.0182, "fuzzy_expand_ms": 0.0, "optimize_ms": 0.0, "eval_ms": 0.0, "snippet_ms": 0.0, "total_ms": 0.0209 }
      }
      ```
-   *(Lưu ý an toàn UI: `snippet_html` đã escape toàn bộ HTML nguồn và chỉ bọc `<mark>...</mark>` cho từ khớp; vẫn nên sanitize trước khi render bằng `{@html ...}` ở SvelteKit như lớp phòng thủ kép.)*
-5. **Đề xuất mở rộng JSON schema & trạng thái nhánh TV4:** `shared/ast_schema_sample.json` đã được TV2 mở rộng tương thích (`results[]`, `mode_used`, `fuzzy_terms`, `metrics.snippet_ms`); phía TV4 cần hợp nhất nhánh `feat/tv4-web` (hiện đang ở bản khởi tạo `3bac7e1`) với `main`/`dev` và dựng route NestJS gọi `http://127.0.0.1:8001/search`.
 
 ---
 
@@ -152,4 +151,4 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 
 1. **TV1 (`core_index/`):** Dọn lặp dòng trong `docs/report_tv1_experiments.md`, tối ưu RAM cho `seg.positions` trước khi chạy 100k docs, cập nhật `normalizer` & tách `--tracemalloc` trong `benchmarks/bench_tv1_100k.py`, và cân nhắc expose `get_flat_posting_arrays()` / `get_tombstones_sorted()` để kích hoạt `_wand_cpp` (đạt N3 `< 30 ms`).
 2. **TV2 (`query_engine/`):** Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` để thống nhất hợp đồng dùng chung.
-3. **TV4 (`web_app/`):** Merge nhánh `feat/tv4-web` với `main`/`dev` và nối route NestJS gọi dịch vụ HTTP `127.0.0.1:8001/search` (dùng `--cache data/index_100k.pkl` cho 100k docs hoặc `--tv1-index` khi chạy trên tập nhỏ có truy vấn cụm từ).
+3. **TV4 (`web_app/`):** Xử lý 5 điểm kỹ thuật nêu tại mục 2.3 (đổi đường dẫn tương đối trong `docker-compose.yml`/`.env.example`/docs, bổ sung mã nguồn 3 CLI `backend/scripts/` & `tests/test_api_and_eval.py`, lazy `get_bktree()` & `bktree_min_df` trên nhánh WAND, tách thống kê nhẹ cho `/api/health` + cache `live_codecs` + gộp segment định kỳ, và gắn nhãn phân tách rõ dữ liệu seed minh họa vs số liệu thực đo 100k).

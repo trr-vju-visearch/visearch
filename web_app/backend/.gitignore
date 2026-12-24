@@ -1,63 +1,49 @@
-# agent skills
-.claude
-.agents
+# Agent instruction & skill directories
+PROJECT.md
 
-# compiled output
-/dist
-/node_modules
-/build
+# Local API tests and demo-document generator
+/tests/
+/src/backend/scripts/seed_demo.py
+.agents/
+.gemini/
+.claude/
 
-# TypeScript build cache
-*.tsbuildinfo
+# Python virtual environments (both .venv and in-place Windows venv folders)
+.venv/
+venv/
+ENV/
+Include/
+Lib/
+Scripts/
+pyvenv.cfg
 
-# Logs
-logs
-*.log
-npm-debug.log*
-pnpm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-lerna-debug.log*
+# Python bytecode, packaging & tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
 
-# OS
-.DS_Store
-
-# Tests
-/coverage
-/.nyc_output
-
-# IDEs and editors
-/.idea
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
-
-# IDE - VSCode
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-
-# dotenv environment variable files
+# Environment & secrets (keep .env.example)
 .env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
+.env.*
+!.env.example
 
-# temp directory
-.temp
-.tmp
-
-# Runtime data
-pids
-*.pid
-*.seed
-*.pid.lock
-
-# Diagnostic reports (https://nodejs.org/api/report.html)
-report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+# Runtime SQLite, uploads, index segments & TREC evaluation outputs
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite*
+data/
+storage/
+*.trec
+*.log
+.DS_Store
+Thumbs.db
