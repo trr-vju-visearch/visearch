@@ -136,6 +136,9 @@ export interface EvalMetricsResponse {
 	ndcg_at_k: number;
 	cohen_kappa: CohenKappaSummary;
 	by_category: CategoryEvalSummary[];
+	data_origin?: string;
+	is_seeded_baseline?: boolean;
+	notes?: string;
 }
 
 export interface BenchmarkSystemRow {
@@ -148,6 +151,8 @@ export interface BenchmarkSystemRow {
 	ndcg_at_10: number;
 	precision_at_10: number | null;
 	map_score: number | null;
+	data_origin?: string;
+	metric_provenance?: Record<string, string>;
 	created_at: string;
 }
 
@@ -166,4 +171,7 @@ export interface BenchmarkTargetsCheck {
 export interface EvalBenchmarkResponse {
 	rows: BenchmarkSystemRow[];
 	targets: BenchmarkTargetsCheck | null;
+	data_origin?: string;
+	is_seeded_baseline?: boolean;
+	notes?: string;
 }

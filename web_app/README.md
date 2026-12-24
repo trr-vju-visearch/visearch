@@ -9,6 +9,7 @@ Full-stack web interface and evaluation service for **ViSearch** (Vietnamese Doc
 ## Quick Start (Docker Compose)
 
 1. Copy `.env.example` to `.env` (or configure `frontend/.env`) with `BETTER_AUTH_SECRET`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET`.
+   *(If running from a split branch checkout where `core_index/`, `query_engine/`, and `vn_ranker/` reside in a sibling `../visearch-dev` directory, also set `VISEARCH_ENGINE_PATH=../../visearch-dev` in `web_app/.env`.)*
 2. Start both services:
    ```bash
    docker compose up --build

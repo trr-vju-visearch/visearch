@@ -191,6 +191,11 @@ export const translations = {
 			evalCardTitle: 'IR evaluation metrics & inter-annotator agreement',
 			labeledQueriesUnit: 'labeled queries',
 			evalCardDescPrefix: 'Top-20 pooled candidates judged independently by two annotators',
+			evalSeededBadge: 'Seeded baseline',
+			evalImportedBadge: 'Imported judgments',
+			evalSeededCaption:
+				'Deterministic seeded baseline for pipeline verification. Import real dual-annotator labels via visearch-eval-pool --action import.',
+			evalImportedCaption: 'Computed from imported dual-annotator pooled judgments.',
 			observedLabel: 'observed',
 			colSubset: 'Query subset',
 			colQueries: 'Queries',
@@ -198,6 +203,11 @@ export const translations = {
 			benchCardTitle: 'ViSearch vs. Apache Lucene (Pyserini) benchmark comparison',
 			benchCardDesc:
 				'Identical Vietnamese pre-tokenized syllables (vn_ranker.normalizer) fed to Lucene WhitespaceAnalyzer with BM25 k1 = 1.2, b = 0.75',
+			benchHybridBadge: 'Verified TV3 + Reference',
+			benchLiveBadge: 'Measured live run',
+			benchHybridCaption:
+				'Verified TV3 100k measurements: ViSearch p50 = 2.68 ms, p95 = 5.09 ms, nDCG@10 = 0.9413 vs. Pyserini 0.9391; 100k index MB and Lucene latency are reference estimates unless updated by visearch-eval-lucene.',
+			benchLiveCaption: 'Includes directly measured Pyserini/Lucene run imported into SQLite.',
 			colSystem: 'System',
 			colCorpus: 'Corpus',
 			colMedian: 'Median (p50)',
@@ -427,6 +437,11 @@ export const translations = {
 			evalCardTitle: 'Chỉ số đánh giá IR & độ đồng thuận gán nhãn',
 			labeledQueriesUnit: 'truy vấn có nhãn',
 			evalCardDescPrefix: 'Ứng viên gộp Top-20 được chấm độc lập bởi hai người gán nhãn',
+			evalSeededBadge: 'Dữ liệu seed mẫu',
+			evalImportedBadge: 'Nhãn chấm thực tế',
+			evalSeededCaption:
+				'Dữ liệu seed mẫu kiểm chứng pipeline. Nạp phiếu gán nhãn đôi thực tế qua lệnh visearch-eval-pool --action import.',
+			evalImportedCaption: 'Tính trực tiếp từ phiếu gán nhãn đôi đã nạp vào hệ thống.',
 			observedLabel: 'đồng thuận thực tế',
 			colSubset: 'Nhóm truy vấn',
 			colQueries: 'Số câu',
@@ -434,6 +449,11 @@ export const translations = {
 			benchCardTitle: 'Đối chiếu hiệu năng ViSearch vs. Apache Lucene (Pyserini)',
 			benchCardDesc:
 				'Cùng văn bản tiếng Việt đã tách sẵn âm tiết (vn_ranker.normalizer) đưa vào Lucene WhitespaceAnalyzer với BM25 k1 = 1.2, b = 0.75',
+			benchHybridBadge: 'Đo thực TV3 + Mốc tham chiếu',
+			benchLiveBadge: 'Đo trực tiếp',
+			benchHybridCaption:
+				'Số liệu 100k đã kiểm chứng của TV3: ViSearch p50 = 2.68 ms, p95 = 5.09 ms, nDCG@10 = 0.9413 so với Pyserini 0.9391; dung lượng nén MB 100k và độ trễ Lucene là mốc ước lượng tham chiếu cho tới khi chạy visearch-eval-lucene.',
+			benchLiveCaption: 'Bao gồm lượt đo trực tiếp Pyserini/Lucene đã lưu vào SQLite.',
 			colSystem: 'Hệ thống',
 			colCorpus: 'Kho dữ liệu',
 			colMedian: 'Trung vị (p50)',
