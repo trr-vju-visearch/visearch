@@ -75,7 +75,6 @@ def connect_sqlite(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), timeout=10.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA busy_timeout = 5000;")
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
@@ -214,6 +213,12 @@ CREATE TABLE IF NOT EXISTS "eval_runs" (
     "extra_json" TEXT,
     "created_at" TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS "eval_meta" (
+    "key" TEXT PRIMARY KEY,
+    "value" TEXT NOT NULL,
+    "updated_at" TEXT NOT NULL
+);
 """
 
 
@@ -230,6 +235,7 @@ def assert_no_fts(conn: sqlite3.Connection) -> None:
 
 def init_db(db_path: Path, seed_eval: bool = True) -> None:
     with db_session(db_path) as conn:
+        conn.execute("PRAGMA journal_mode = WAL;")
         conn.executescript(SCHEMA_SQL)
         assert_no_fts(conn)
         if seed_eval:
@@ -237,8 +243,10 @@ def init_db(db_path: Path, seed_eval: bool = True) -> None:
 
 
 def seed_eval_baseline_if_empty(conn: sqlite3.Connection) -> None:
-    """Pre-seed 52 N4 evaluation queries, dual-annotator top-20 pooled judgments,
-    and verified TV1/TV3 100k ViSearch vs. Pyserini/Lucene benchmark runs.
+    """Pre-seed 52 N4 evaluation queries, deterministic seeded demo baseline judgments
+    (pipeline verification placeholder until real dual-annotator CSV is imported via `pooling_n4.py`),
+    and 100k ViSearch vs. Pyserini/Lucene benchmark runs with explicit per-metric provenance
+    (`verified_tv3_100k` vs. `reference_estimate`).
     NOTE: Keeps `documents` table completely empty on initial boot.
     """
     existing_q = conn.execute("SELECT COUNT(*) AS cnt FROM eval_queries").fetchone()["cnt"]
@@ -313,6 +321,31 @@ def seed_eval_baseline_if_empty(conn: sqlite3.Connection) -> None:
             """,
             judgments,
         )
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO eval_meta (key, value, updated_at)
+            VALUES ('judgments_origin', 'seeded_demo_baseline', ?)
+            """,
+            (utc_now_iso(),),
+        )
+    else:
+        has_origin = conn.execute(
+            "SELECT 1 FROM eval_meta WHERE key = 'judgments_origin'"
+        ).fetchone()
+        if has_origin is None:
+            # Inspect doc_ids: deterministic seeded rows use q_idx * 1000 + pos (1001..52020)
+            sample = conn.execute(
+                "SELECT MIN(doc_id) AS min_id, COUNT(*) AS cnt FROM eval_judgments WHERE qid = 'Q01'"
+            ).fetchone()
+            origin = (
+                "seeded_demo_baseline"
+                if sample and sample["min_id"] == 1001 and sample["cnt"] == 20
+                else "imported_pooled_judgments"
+            )
+            conn.execute(
+                "INSERT INTO eval_meta (key, value, updated_at) VALUES ('judgments_origin', ?, ?)",
+                (origin, utc_now_iso()),
+            )
 
     existing_runs = conn.execute("SELECT COUNT(*) AS cnt FROM eval_runs").fetchone()["cnt"]
     if existing_runs == 0:
@@ -330,6 +363,19 @@ def seed_eval_baseline_if_empty(conn: sqlite3.Connection) -> None:
                 0.8492,
                 json.dumps(
                     {
+                        "data_origin": "hybrid_tv3_verified_and_reference",
+                        "metric_provenance": {
+                            "median_latency_ms": "verified_tv3_100k",
+                            "p95_latency_ms": "verified_tv3_100k",
+                            "ndcg_at_10": "verified_tv3_100k",
+                            "boolean_median_ms": "verified_tv3_100k",
+                            "boolean_p95_ms": "verified_tv3_100k",
+                            "http_wand_p50_ms": "verified_tv3_100k",
+                            "http_wand_p95_ms": "verified_tv3_100k",
+                            "compressed_index_mb": "reference_estimate",
+                            "precision_at_10": "reference_estimate",
+                            "map_score": "reference_estimate",
+                        },
                         "boolean_median_ms": 6.76,
                         "boolean_p95_ms": 7.64,
                         "http_wand_p50_ms": 3.69,
@@ -357,6 +403,15 @@ def seed_eval_baseline_if_empty(conn: sqlite3.Connection) -> None:
                 0.8460,
                 json.dumps(
                     {
+                        "data_origin": "hybrid_tv3_verified_and_reference",
+                        "metric_provenance": {
+                            "ndcg_at_10": "verified_tv3_100k",
+                            "median_latency_ms": "reference_estimate",
+                            "p95_latency_ms": "reference_estimate",
+                            "compressed_index_mb": "reference_estimate",
+                            "precision_at_10": "reference_estimate",
+                            "map_score": "reference_estimate",
+                        },
                         "analyzer": "JWhiteSpaceAnalyzer (pre-tokenized vn_ranker.normalizer)",
                         "k1": 1.2,
                         "b": 0.75,
@@ -377,6 +432,53 @@ def seed_eval_baseline_if_empty(conn: sqlite3.Connection) -> None:
             """,
             runs_data,
         )
+    else:
+        # Backfill provenance fields into pre-existing seeded benchmark rows if missing
+        default_prov_by_run: dict[str, dict[str, object]] = {
+            "visearch_bm25_wand_100k": {
+                "data_origin": "hybrid_tv3_verified_and_reference",
+                "metric_provenance": {
+                    "median_latency_ms": "verified_tv3_100k",
+                    "p95_latency_ms": "verified_tv3_100k",
+                    "ndcg_at_10": "verified_tv3_100k",
+                    "boolean_median_ms": "verified_tv3_100k",
+                    "boolean_p95_ms": "verified_tv3_100k",
+                    "http_wand_p50_ms": "verified_tv3_100k",
+                    "http_wand_p95_ms": "verified_tv3_100k",
+                    "compressed_index_mb": "reference_estimate",
+                    "precision_at_10": "reference_estimate",
+                    "map_score": "reference_estimate",
+                },
+            },
+            "pyserini_lucene_bm25_100k": {
+                "data_origin": "hybrid_tv3_verified_and_reference",
+                "metric_provenance": {
+                    "ndcg_at_10": "verified_tv3_100k",
+                    "median_latency_ms": "reference_estimate",
+                    "p95_latency_ms": "reference_estimate",
+                    "compressed_index_mb": "reference_estimate",
+                    "precision_at_10": "reference_estimate",
+                    "map_score": "reference_estimate",
+                },
+            },
+        }
+        for run_id, patch_fields in default_prov_by_run.items():
+            row = conn.execute(
+                "SELECT extra_json FROM eval_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if row is None:
+                continue
+            try:
+                cur_extra = json.loads(row["extra_json"]) if row["extra_json"] else {}
+            except ValueError:
+                cur_extra = {}
+            if not isinstance(cur_extra, dict) or "metric_provenance" in cur_extra:
+                continue
+            cur_extra.update(patch_fields)
+            conn.execute(
+                "UPDATE eval_runs SET extra_json = ? WHERE run_id = ?",
+                (json.dumps(cur_extra, ensure_ascii=False), run_id),
+            )
 
 
 def log_query_execution(

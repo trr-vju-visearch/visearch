@@ -1,9 +1,5 @@
 # Agent instruction & skill directories
 PROJECT.md
-
-# Local API tests and demo-document generator
-/tests/
-/src/backend/scripts/seed_demo.py
 .agents/
 .gemini/
 .claude/
@@ -12,10 +8,10 @@ PROJECT.md
 .venv/
 venv/
 ENV/
-Include/
-Lib/
-Scripts/
-pyvenv.cfg
+/Include/
+/Lib/
+/Scripts/
+/pyvenv.cfg
 
 # Python bytecode, packaging & tool caches
 __pycache__/

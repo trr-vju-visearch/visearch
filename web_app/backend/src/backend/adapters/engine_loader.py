@@ -3,12 +3,43 @@
 from __future__ import annotations
 
 import html
+import logging
 import sys
 import threading
 from pathlib import Path
 from typing import Any, Callable
 
-from ..config import BackendSettings
+from ..config import BackendSettings, has_engine_modules
+
+logger = logging.getLogger("uvicorn.error")
+
+COMPACT_SEGMENT_THRESHOLD = 16
+
+
+def _compute_bktree_min_df(num_docs: int) -> int:
+    """Scale BK-Tree minimum document frequency with corpus size to avoid indexing hapax terms."""
+    if num_docs >= 10_000:
+        return 5
+    if num_docs >= 1_000:
+        return 2
+    return 1
+
+
+def _ast_has_oov(node: Any, index: Any, accent_sensitive: bool) -> bool:
+    """Return True if any leaf term in the parsed AST has df == 0."""
+    term = getattr(node, "term", None)
+    if isinstance(term, str):
+        return int(index.get_df(term, accent_sensitive=accent_sensitive)) == 0
+    terms = getattr(node, "terms", None)
+    if isinstance(terms, list):
+        return any(int(index.get_df(t, accent_sensitive=accent_sensitive)) == 0 for t in terms)
+    child = getattr(node, "child", None)
+    if child is not None:
+        return _ast_has_oov(child, index, accent_sensitive)
+    children = getattr(node, "children", None)
+    if isinstance(children, list):
+        return any(_ast_has_oov(c, index, accent_sensitive) for c in children)
+    return False
 
 
 class MockQuerySyntaxError(ValueError):
@@ -139,6 +170,13 @@ class MockFallbackRuntime:
             },
         }
 
+    def get_health_counts(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "active_docs": len(self._docs) - len(self._deleted),
+                "deleted_docs": len(self._deleted),
+            }
+
     def get_stats_snapshot(self) -> dict[str, Any]:
         active = len(self._docs) - len(self._deleted)
         return {
@@ -214,9 +252,11 @@ class ExternalEngineRuntime:
 
         self.ranked_adapter = TV1RankedAdapter(self.vi_index, store_docs=True)
         self._hydrate_cached_texts()
+        self._live_codecs_cache: dict[str, Any] | None = None
+        self._live_codecs_dirty: bool = True
         self.boolean_service = BooleanQueryService(
             self.ranked_adapter,
-            bktree_min_df=1,
+            bktree_min_df=_compute_bktree_min_df(self.vi_index.get_num_docs()),
             bktree_min_word_len=2,
             eager_build_bktree=False,
         )
@@ -237,14 +277,45 @@ class ExternalEngineRuntime:
     def normalize_tokens(self, text: str, accent_sensitive: bool = True) -> list[str]:
         return self._normalize(text, accent_sensitive)
 
+    def _persist_index(self) -> None:
+        """Persist index state to disk, periodically compacting segments to prevent O(N^2) rewrites."""
+        stats = self.vi_index.get_stats()
+        seg_accent = int((stats.get("accent") or {}).get("segments", 0))
+        seg_noaccent = int((stats.get("no_accent") or {}).get("segments", 0))
+        seg_count = max(seg_accent, seg_noaccent)
+        active_docs = int(stats.get("active_docs", 0))
+        deleted_docs = int(stats.get("deleted_docs", 0))
+        total_docs = active_docs + deleted_docs
+        high_tombstones = (
+            deleted_docs >= 10 and total_docs > 0 and (deleted_docs / float(total_docs)) >= 0.25
+        )
+        should_compact = (seg_count >= COMPACT_SEGMENT_THRESHOLD) or high_tombstones
+        self.vi_index.save_to_disk(str(self.index_dir), compact=should_compact)
+        if should_compact:
+            post_stats = self.vi_index.get_stats()
+            n_seg_acc = int((post_stats.get("accent") or {}).get("segments", 0))
+            n_seg_noacc = int((post_stats.get("no_accent") or {}).get("segments", 0))
+            for seg_file in self.index_dir.glob("seg_accent_*.bin"):
+                suffix = seg_file.stem.removeprefix("seg_accent_")
+                if suffix.isdigit() and int(suffix) >= n_seg_acc:
+                    seg_file.unlink(missing_ok=True)
+            for seg_file in self.index_dir.glob("seg_noaccent_*.bin"):
+                suffix = seg_file.stem.removeprefix("seg_noaccent_")
+                if suffix.isdigit() and int(suffix) >= n_seg_noacc:
+                    seg_file.unlink(missing_ok=True)
+
     def add_document(self, text: str, title: str = "", file_path: Path | None = None) -> tuple[int, int]:
         with self._lock:
             doc_id = int(self.ranked_adapter.add_document(text, title=title))
             token_count = int(self.vi_index.get_doc_length(doc_id))
             (self.texts_dir / f"{doc_id}.txt").write_text(text, encoding="utf-8")
             (self.texts_dir / f"{doc_id}.title").write_text(title, encoding="utf-8")
+            self._live_codecs_dirty = True
+            self.boolean_service.bktree_min_df = _compute_bktree_min_df(
+                self.vi_index.get_num_docs()
+            )
             self.boolean_service.invalidate_bktree()
-            self.vi_index.save_to_disk(str(self.index_dir), compact=False)
+            self._persist_index()
             self.ranked_adapter.sync()
             return doc_id, token_count
 
@@ -252,8 +323,12 @@ class ExternalEngineRuntime:
         with self._lock:
             deleted = bool(self.ranked_adapter.delete_document(doc_id))
             if deleted:
+                self._live_codecs_dirty = True
+                self.boolean_service.bktree_min_df = _compute_bktree_min_df(
+                    self.vi_index.get_num_docs()
+                )
                 self.boolean_service.invalidate_bktree()
-                self.vi_index.save_to_disk(str(self.index_dir), compact=False)
+                self._persist_index()
                 self.ranked_adapter.sync()
             return deleted
 
@@ -288,14 +363,15 @@ class ExternalEngineRuntime:
                 doc_title_getter=lambda d: self.ranked_adapter.titles.get(d, ""),
             )
 
-            error_pos: int | None = None
             if res.get("status") == "error":
-                try:
-                    self._parse_boolean_query(
-                        raw_query, self.ranked_adapter, accent_sensitive=accent_sensitive
-                    )
-                except self._QuerySyntaxError as exc:
-                    error_pos = getattr(exc, "pos", None)
+                error_pos: int | None = res.get("error_pos")
+                if error_pos is None:
+                    try:
+                        self._parse_boolean_query(
+                            raw_query, self.ranked_adapter, accent_sensitive=accent_sensitive
+                        )
+                    except self._QuerySyntaxError as exc:
+                        error_pos = getattr(exc, "pos", None)
                 res["error_pos"] = error_pos
                 return res
 
@@ -307,10 +383,13 @@ class ExternalEngineRuntime:
                         raw_query, self.ranked_adapter, accent_sensitive=accent_sensitive
                     )
                     ast_to_opt = ast_raw_node
-                    if fuzzy:
-                        bk_tree = self.boolean_service.get_bktree(
-                            accent_sensitive=accent_sensitive
-                        )
+                    if fuzzy and _ast_has_oov(
+                        ast_raw_node, self.ranked_adapter, accent_sensitive
+                    ):
+                        with self._bktree_lock:
+                            bk_tree = self.boolean_service.get_bktree(
+                                accent_sensitive=accent_sensitive
+                            )
                         ast_to_opt, _ = self._expand_ast_fuzzy(
                             ast_raw_node,
                             self.ranked_adapter,
@@ -333,41 +412,53 @@ class ExternalEngineRuntime:
             res["error_pos"] = None
             return res
 
+    def get_health_counts(self) -> dict[str, int]:
+        with self._lock:
+            stats = self.vi_index.get_stats()
+            return {
+                "active_docs": int(stats.get("active_docs", 0)),
+                "deleted_docs": int(stats.get("deleted_docs", 0)),
+            }
+
     def get_stats_snapshot(self) -> dict[str, Any]:
         with self._lock:
             stats = dict(self.vi_index.get_stats())
-            vocab = self.vi_index.get_vocabulary(accent_sensitive=True)
-            total_postings = 0
-            vb_bytes = 0
-            ef_bytes = 0
-            rb_bytes = 0
-            for term in vocab:
-                postings = self.vi_index.get_postings(term, accent_sensitive=True)
-                if not postings:
-                    continue
-                total_postings += len(postings)
-                vb_bytes += self._VByteList(postings).nbytes()
-                ef_bytes += self._EliasFanoList(postings).nbytes()
-                rb_bytes += self._SimpleRoaringBitmap.from_sorted(postings).nbytes()
+            if self._live_codecs_dirty:
+                vocab = self.vi_index.get_vocabulary(accent_sensitive=True)
+                total_postings = 0
+                vb_bytes = 0
+                ef_bytes = 0
+                rb_bytes = 0
+                for term in vocab:
+                    postings = self.vi_index.get_postings(term, accent_sensitive=True)
+                    if not postings:
+                        continue
+                    total_postings += len(postings)
+                    vb_bytes += self._VByteList(postings).nbytes()
+                    ef_bytes += self._EliasFanoList(postings).nbytes()
+                    rb_bytes += self._SimpleRoaringBitmap.from_sorted(postings).nbytes()
 
-            if total_postings > 0:
-                stats["live_codecs"] = {
-                    "total_postings": total_postings,
-                    "vbyte": {
-                        "bytes": vb_bytes,
-                        "bpe": round(vb_bytes * 8.0 / total_postings, 2),
-                    },
-                    "elias_fano": {
-                        "bytes": ef_bytes,
-                        "bpe": round(ef_bytes * 8.0 / total_postings, 2),
-                    },
-                    "roaring": {
-                        "bytes": rb_bytes,
-                        "bpe": round(rb_bytes * 8.0 / total_postings, 2),
-                    },
-                }
-            else:
-                stats["live_codecs"] = None
+                if total_postings > 0:
+                    self._live_codecs_cache = {
+                        "total_postings": total_postings,
+                        "vbyte": {
+                            "bytes": vb_bytes,
+                            "bpe": round(vb_bytes * 8.0 / total_postings, 2),
+                        },
+                        "elias_fano": {
+                            "bytes": ef_bytes,
+                            "bpe": round(ef_bytes * 8.0 / total_postings, 2),
+                        },
+                        "roaring": {
+                            "bytes": rb_bytes,
+                            "bpe": round(rb_bytes * 8.0 / total_postings, 2),
+                        },
+                    }
+                else:
+                    self._live_codecs_cache = None
+                self._live_codecs_dirty = False
+
+            stats["live_codecs"] = self._live_codecs_cache
             return stats
 
 
@@ -381,14 +472,15 @@ def get_engine_runtime(settings: BackendSettings) -> ExternalEngineRuntime | Moc
         runtime = _RUNTIMES.get(key)
         if runtime is not None:
             return runtime
-        has_teammate_modules = (
-            (settings.engine_path / "core_index").is_dir()
-            and (settings.engine_path / "query_engine").is_dir()
-            and (settings.engine_path / "vn_ranker").is_dir()
-        )
-        if has_teammate_modules:
+        if has_engine_modules(settings.engine_path):
             runtime = ExternalEngineRuntime(settings.engine_path, settings.index_dir)
         else:
+            logger.warning(
+                "[ViSearch backend] Core engine modules (core_index/index_core.py, query_engine/service.py, "
+                "vn_ranker/service.py) not found at '%s'; starting in mock_fallback mode. "
+                "If running Docker Compose from a split branch checkout, set VISEARCH_ENGINE_PATH=../../visearch-dev in web_app/.env.",
+                settings.engine_path,
+            )
             runtime = MockFallbackRuntime(settings.index_dir)
         _RUNTIMES[key] = runtime
         return runtime

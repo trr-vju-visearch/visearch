@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, Query
 
 from ..auth import AuthenticatedOwner, require_org_owner
@@ -38,13 +40,42 @@ def get_eval_benchmark(
         rows = conn.execute(
             """
             SELECT run_id, system_name, corpus_size, median_latency_ms, p95_latency_ms,
-                   compressed_index_mb, ndcg_at_10, precision_at_10, map_score, created_at
+                   compressed_index_mb, ndcg_at_10, precision_at_10, map_score, extra_json, created_at
             FROM eval_runs
             ORDER BY run_id ASC
             """
         ).fetchall()
 
-    items = [BenchmarkSystemRowModel(**dict(r)) for r in rows]
+    items: list[BenchmarkSystemRowModel] = []
+    has_live_run = False
+    for r in rows:
+        row_dict = dict(r)
+        raw_extra = row_dict.pop("extra_json", None)
+        extra_obj: dict[str, object] = {}
+        if raw_extra:
+            try:
+                parsed = json.loads(str(raw_extra))
+                if isinstance(parsed, dict):
+                    extra_obj = parsed
+            except ValueError:
+                pass
+        row_origin = str(extra_obj.get("data_origin") or "hybrid_tv3_verified_and_reference")
+        if row_origin == "measured_live_run":
+            has_live_run = True
+        raw_prov = extra_obj.get("metric_provenance")
+        prov = (
+            {str(k): str(v) for k, v in raw_prov.items()}
+            if isinstance(raw_prov, dict)
+            else {}
+        )
+        items.append(
+            BenchmarkSystemRowModel(
+                **row_dict,
+                data_origin=row_origin,
+                metric_provenance=prov,
+            )
+        )
+
     visearch_row = next((r for r in items if "visearch" in r.run_id.lower()), None)
     lucene_row = next(
         (r for r in items if "lucene" in r.run_id.lower() or "pyserini" in r.run_id.lower()),
@@ -72,4 +103,17 @@ def get_eval_benchmark(
             ndcg_passed=(ndcg_delta >= -0.02),
         )
 
-    return EvalBenchmarkResponse(rows=items, targets=targets)
+    bench_origin = "measured_live_run" if has_live_run else "hybrid_tv3_verified_and_reference"
+    bench_notes = (
+        "Live Pyserini/Lucene benchmark run imported alongside verified TV3 100k ViSearch measurements."
+        if has_live_run
+        else "Combines verified TV3 100k measurements (ViSearch p50=2.68 ms, p95=5.09 ms, nDCG@10=0.9413 vs. Pyserini 0.9391) with reference estimates for 100k index size and Lucene timing."
+    )
+
+    return EvalBenchmarkResponse(
+        rows=items,
+        targets=targets,
+        data_origin=bench_origin,
+        is_seeded_baseline=not has_live_run,
+        notes=bench_notes,
+    )
