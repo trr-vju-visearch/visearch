@@ -1,0 +1,16 @@
+# Runtime SQLite database & WAL/SHM companion files
+sqlite/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite*
+
+# Uploaded documents & persisted ViSearchIndex segments
+uploads/
+index_state/
+*.pkl
+*.bin
+*.jsonl
+*.jsonl.gz
+*.trec
