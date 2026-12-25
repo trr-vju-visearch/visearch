@@ -1,6 +1,6 @@
 # Tổng hợp Số liệu Thực nghiệm Thành viên 3 (ViSearch)
 
-Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 (cập nhật ngày **2026-12-24**). Hướng dẫn tích hợp cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](report_handoff_tv3.md).
+Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 (cập nhật ngày **2026-12-25**). Hướng dẫn tích hợp cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](report_handoff_tv3.md).
 
 ---
 
@@ -28,12 +28,12 @@ Thu thập bằng `vn_ranker/corpus.py` theo cơ chế streaming trực tiếp `
 | `tests/bench_wand_100k.py` | 100.000 doc thật (`corpus_100k.jsonl.gz`), 30 truy vấn đầu | **30/30 PASS** | Khớp tuyệt đối **bit-for-bit** (`-ffp-contract=off` + Shewchuk `fsum`) |
 | `tests/test_bruteforce_2000.py` (TV2) | Boolean & Phrase AST vs vét cạn | **2.000/2.000 PASS** | `670.4 ms` |
 | `tests/test_integration_tv2_tv3.py` | Tích hợp TV2 `query_engine` ↔ TV3 `vn_ranker` + snippet XSS | **4/4 PASS** | Dấu cũ/mới, không dấu, De Morgan, tombstone, fuzzy |
-| `tests/test_integration_tv1_tv2_tv3.py` | Tích hợp trực tiếp TV1 `core_index.ViSearchIndex` + TV2 + TV3 + HTTP `--tv1-index` + TV4 `ExternalEngineRuntime` | **5/5 PASS** | 3 codec (`elias_fano`/`vbyte`/`roaring`), trước/sau `merge_segments()`, `PhraseNode`, `BK-Tree`, `error_pos`, `JsonlDocStore`, 100 doc thật, vòng đời `.txt`/`.docx`/`.pdf` và persistence TV4 |
+| `tests/test_integration_tv1_tv2_tv3.py` | Tích hợp trực tiếp TV1 `core_index.ViSearchIndex` + TV2 + TV3 + HTTP `--tv1-index` + TV4 `ExternalEngineRuntime` (PR #22) | **5/5 PASS** | 3 codec (`elias_fano`/`vbyte`/`roaring`), trước/sau `merge_segments()`, `PhraseNode`, `BK-Tree` lazy, `error_pos`, `JsonlDocStore`, 100 doc thật, `get_health_counts()`, cache `live_codecs`, vòng đời `.txt`/`.docx`/`.pdf` và persistence TV4 |
 | `tests/test_n4_eval.py` | Unit test harness N4 (`dcg/ndcg`, TREC I/O, export, compare, silver qrels, `--mode compare --build-qrels`) | **7/7 PASS** | Đủ 7 kịch bản kiểm thử |
 | `tests/test_service.py` | Unit test `hybrid_search`, `BK-Tree`, `JsonlDocStore`, `load_service_index`, `error_pos`, C++17 `rank_candidates` bit-for-bit vs Python, HTTP server (`/health`, `/search`, `400`/`404`) | **7/7 PASS** | Đủ 7 kịch bản kiểm thử |
 | `tests/test_build_cpp.py` | Unit test nhận diện trình biên dịch POSIX/Windows cho `build_cpp.py` | **6/6 PASS** | Đủ 6 kịch bản kiểm thử |
 | `tests/test_tv1_adapter.py` | Unit test `TV1RankedAdapter` & kiểm chứng `ViSearchIndex` | **9/9 PASS** | 0 skipped (cả 3 test `ViSearchIndex` thật đều PASS) |
-| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`, gồm `tests/test_member1.py` 11/11) | **87/87 PASS** (`0 skipped`) | `9.985 s` (0 failures, 0 errors; `test_wand_1000` `2.325,1 ms`, cắt tỉa `79.5%`) |
+| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`, gồm `tests/test_member1.py` 11/11) | **87/87 PASS** (`0 skipped`) | `10.522 s` (0 failures, 0 errors; `test_wand_1000` `2.238,8 ms`, cắt tỉa `79.5%`) |
 
 ---
 
