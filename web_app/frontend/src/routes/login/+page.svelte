@@ -19,15 +19,15 @@
 	<title>{t.login.pageTitle}</title>
 </svelte:head>
 
-<div class="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md flex-col justify-center px-4 py-12">
+<div class="mx-auto flex min-h-[calc(100dvh-3.5rem)] w-full max-w-md flex-col justify-center px-3.5 py-6 sm:px-4 sm:py-12">
 	<Card.Root>
 		<Card.Header class="flex flex-col gap-2">
-			<div class="flex items-center justify-between">
+			<div class="flex flex-wrap items-center justify-between gap-2">
 				<Badge variant="outline">
 					<ShieldCheckIcon data-icon="inline-start" />
 					{t.login.ownerAccessBadge}
 				</Badge>
-				<span class="font-mono text-xs text-muted-foreground">{data.githubOrg}</span>
+				<span class="font-mono text-xs break-all text-muted-foreground">{data.githubOrg}</span>
 			</div>
 			<Card.Title class="text-xl font-medium">{t.login.heading}</Card.Title>
 			<Card.Description>
@@ -75,9 +75,9 @@
 			</form>
 		</Card.Content>
 
-		<Card.Footer class="flex items-center justify-between border-t pt-4">
+		<Card.Footer class="flex flex-col items-stretch gap-2.5 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
 			<span class="text-xs text-muted-foreground">{t.login.publicNote}</span>
-			<Button variant="ghost" size="sm" href="/">
+			<Button variant="ghost" size="sm" href="/" class="w-full justify-center sm:w-auto">
 				<ArrowLeftIcon data-icon="inline-start" />
 				{t.login.backToSearch}
 			</Button>

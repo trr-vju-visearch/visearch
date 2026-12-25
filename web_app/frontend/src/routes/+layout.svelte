@@ -18,6 +18,8 @@
 	import LogInIcon from '@lucide/svelte/icons/log-in';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import MoonIcon from '@lucide/svelte/icons/moon';
+	import MenuIcon from '@lucide/svelte/icons/menu';
+	import XIcon from '@lucide/svelte/icons/x';
 
 	let { data, children }: LayoutProps = $props();
 
@@ -29,6 +31,13 @@
 
 	let pathname = $derived(page.url.pathname);
 	let t = $derived(localeState.t);
+	let mobileMenuOpen = $state(false);
+
+	// Close mobile navigation drawer whenever the active route changes
+	$effect(() => {
+		void pathname;
+		mobileMenuOpen = false;
+	});
 
 	onMount(() => {
 		localeState.init();
@@ -40,11 +49,11 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<div class="flex min-h-screen flex-col bg-background text-foreground">
+<div class="flex min-h-dvh flex-col bg-background text-foreground">
 	<header class="sticky top-0 z-30 border-b bg-background/95 backdrop-blur-xs">
-		<div class="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-			<div class="flex items-center gap-5">
-				<a href="/" class="flex items-center gap-2.5 text-sm font-semibold tracking-tight">
+		<div class="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3.5 sm:gap-3 sm:px-6">
+			<div class="flex min-w-0 items-center gap-5">
+				<a href="/" class="flex shrink-0 items-center gap-2 text-sm font-semibold tracking-tight sm:gap-2.5">
 					<span
 						class="flex size-7 items-center justify-center rounded-md border bg-foreground text-xs font-semibold text-background"
 					>
@@ -53,11 +62,11 @@
 					<span>ViSearch</span>
 				</a>
 
-				<nav class="flex items-center gap-1" aria-label={t.nav.mainAria}>
+				<nav class="hidden items-center gap-1 md:flex" aria-label={t.nav.mainAria}>
 					<a
 						href="/"
 						class={cn(
-							'inline-flex h-8 items-center gap-2 rounded-md px-2.5 text-sm transition-colors sm:px-3',
+							'inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm transition-colors',
 							pathname === '/'
 								? 'bg-secondary font-medium text-foreground'
 								: 'text-muted-foreground hover:text-foreground'
@@ -69,7 +78,7 @@
 					<a
 						href="/query-tree"
 						class={cn(
-							'inline-flex h-8 items-center gap-2 rounded-md px-2.5 text-sm transition-colors sm:px-3',
+							'inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm transition-colors',
 							pathname.startsWith('/query-tree')
 								? 'bg-secondary font-medium text-foreground'
 								: 'text-muted-foreground hover:text-foreground'
@@ -82,7 +91,7 @@
 						<a
 							href="/admin"
 							class={cn(
-								'inline-flex h-8 items-center gap-2 rounded-md px-2.5 text-sm transition-colors sm:px-3',
+								'inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm transition-colors',
 								pathname.startsWith('/admin')
 									? 'bg-secondary font-medium text-foreground'
 									: 'text-muted-foreground hover:text-foreground'
@@ -95,7 +104,7 @@
 				</nav>
 			</div>
 
-			<div class="flex items-center gap-2">
+			<div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
 				<!-- Display Language Switcher (EN / VI) -->
 				<ToggleGroup.Root
 					type="single"
@@ -129,24 +138,131 @@
 					{/if}
 				</Button>
 
-				{#if data.isOwner && data.user}
-					<Badge variant="secondary" class="hidden md:inline-flex">
-						{data.user.name || data.user.email}
-					</Badge>
-					<form method="POST" action="/login?/signOut">
-						<Button type="submit" variant="outline" size="sm">
-							<LogOutIcon data-icon="inline-start" />
-							<span class="hidden sm:inline">{t.nav.signOut}</span>
+				<!-- Desktop Auth Controls -->
+				<div class="hidden items-center gap-2 md:flex">
+					{#if data.isOwner && data.user}
+						<Badge variant="secondary" class="max-w-44 truncate">
+							{data.user.name || data.user.email}
+						</Badge>
+						<form method="POST" action="/login?/signOut">
+							<Button type="submit" variant="outline" size="sm">
+								<LogOutIcon data-icon="inline-start" />
+								<span>{t.nav.signOut}</span>
+							</Button>
+						</form>
+					{:else}
+						<Button variant="ghost" size="sm" href="/login">
+							<LogInIcon data-icon="inline-start" />
+							<span>{t.nav.adminSignIn}</span>
 						</Button>
-					</form>
-				{:else}
-					<Button variant="ghost" size="sm" href="/login">
-						<LogInIcon data-icon="inline-start" />
-						<span class="hidden sm:inline">{t.nav.adminSignIn}</span>
-					</Button>
-				{/if}
+					{/if}
+				</div>
+
+				<!-- Mobile Hamburger Toggle (< md) -->
+				<Button
+					type="button"
+					variant="outline"
+					size="icon-sm"
+					class="md:hidden"
+					onclick={() => {
+						mobileMenuOpen = !mobileMenuOpen;
+					}}
+					aria-expanded={mobileMenuOpen}
+					aria-controls="mobile-nav-panel"
+					aria-label={mobileMenuOpen ? t.nav.closeMenu : t.nav.openMenu}
+					title={mobileMenuOpen ? t.nav.closeMenu : t.nav.openMenu}
+				>
+					{#if mobileMenuOpen}
+						<XIcon />
+					{:else}
+						<MenuIcon />
+					{/if}
+				</Button>
 			</div>
 		</div>
+
+		<!-- Collapsible Mobile Navigation Drawer (< md) -->
+		{#if mobileMenuOpen}
+			<div id="mobile-nav-panel" class="border-t bg-background px-3.5 py-3 shadow-xs md:hidden">
+				<nav class="flex flex-col gap-1" aria-label={t.nav.mobileMenuAria}>
+					<a
+						href="/"
+						onclick={() => {
+							mobileMenuOpen = false;
+						}}
+						class={cn(
+							'flex min-h-11 items-center gap-2.5 rounded-md px-3 text-sm transition-colors',
+							pathname === '/'
+								? 'bg-secondary font-medium text-foreground'
+								: 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+						)}
+					>
+						<SearchIcon class="size-4 shrink-0" />
+						<span>{t.nav.search}</span>
+					</a>
+					<a
+						href="/query-tree"
+						onclick={() => {
+							mobileMenuOpen = false;
+						}}
+						class={cn(
+							'flex min-h-11 items-center gap-2.5 rounded-md px-3 text-sm transition-colors',
+							pathname.startsWith('/query-tree')
+								? 'bg-secondary font-medium text-foreground'
+								: 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+						)}
+					>
+						<GitBranchIcon class="size-4 shrink-0" />
+						<span>{t.nav.queryTree}</span>
+					</a>
+					{#if data.isOwner}
+						<a
+							href="/admin"
+							onclick={() => {
+								mobileMenuOpen = false;
+							}}
+							class={cn(
+								'flex min-h-11 items-center gap-2.5 rounded-md px-3 text-sm transition-colors',
+								pathname.startsWith('/admin')
+									? 'bg-secondary font-medium text-foreground'
+									: 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+							)}
+						>
+							<LayoutDashboardIcon class="size-4 shrink-0" />
+							<span>{t.nav.admin}</span>
+						</a>
+					{/if}
+				</nav>
+
+				<div class="mt-3 flex flex-col gap-2.5 border-t pt-3">
+					{#if data.isOwner && data.user}
+						<div class="flex items-center justify-between gap-2 px-1">
+							<Badge variant="secondary" class="max-w-full truncate">
+								{data.user.name || data.user.email}
+							</Badge>
+						</div>
+						<form method="POST" action="/login?/signOut" class="w-full">
+							<Button type="submit" variant="outline" class="min-h-10 w-full justify-center">
+								<LogOutIcon data-icon="inline-start" />
+								<span>{t.nav.signOut}</span>
+							</Button>
+						</form>
+					{:else}
+						<Button
+							variant="outline"
+							href="/login"
+							onclick={() => {
+								mobileMenuOpen = false;
+							}}
+							class="min-h-10 w-full justify-center"
+						>
+							<LogInIcon data-icon="inline-start" />
+							<span>{t.nav.adminSignIn}</span>
+						</Button>
+					{/if}
+				</div>
+			</div>
+		{/if}
 	</header>
 
 	<main class="flex-1">

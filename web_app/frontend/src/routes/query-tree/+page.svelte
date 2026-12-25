@@ -102,11 +102,11 @@
 	<title>{t.queryTree.pageTitle}</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6">
-	<div class="flex flex-wrap items-start justify-between gap-4">
-		<div class="flex flex-col gap-1">
-			<div class="flex items-center gap-2">
-				<h1 class="text-2xl font-semibold tracking-tight">{t.queryTree.heading}</h1>
+<div class="mx-auto flex w-full max-w-7xl flex-col gap-5 px-3.5 py-5 sm:gap-6 sm:px-6 sm:py-8">
+	<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+		<div class="flex min-w-0 flex-col gap-1">
+			<div class="flex flex-wrap items-center gap-2">
+				<h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{t.queryTree.heading}</h1>
 				<Badge variant="outline">{t.queryTree.badge}</Badge>
 			</div>
 			<p class="text-sm text-muted-foreground">
@@ -119,7 +119,7 @@
 			</p>
 		</div>
 
-		<Button variant="outline" size="sm" href="/">
+		<Button variant="outline" size="sm" href="/" class="w-full shrink-0 sm:w-auto">
 			<ArrowLeftIcon data-icon="inline-start" />
 			{t.queryTree.backToSearch}
 		</Button>
@@ -146,7 +146,7 @@
 					/>
 				</InputGroup.Root>
 
-				<Button type="submit" disabled={loading}>
+				<Button type="submit" disabled={loading} class="w-full sm:w-auto">
 					{#if loading}
 						<Spinner data-icon="inline-start" />
 						{t.queryTree.parsingBtn}
@@ -157,7 +157,7 @@
 				</Button>
 			</form>
 
-			<div class="flex flex-wrap items-center justify-between gap-4">
+			<div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
 				<div class="flex flex-wrap items-center gap-1.5 text-xs">
 					<span class="text-muted-foreground">{t.queryTree.presetsLabel}</span>
 					{#each astPresets as preset (preset.expr)}
@@ -168,14 +168,14 @@
 								mode = 'boolean';
 								void analyzeQuery(true);
 							}}
-							class="rounded-md border bg-muted/40 px-2.5 py-1 text-xs transition-colors hover:bg-secondary"
+							class="rounded-md border bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-secondary"
 						>
 							{preset.name}
 						</button>
 					{/each}
 				</div>
 
-				<div class="flex flex-wrap items-center gap-4">
+				<div class="flex flex-wrap items-center gap-x-5 gap-y-2.5">
 					<div class="flex items-center gap-2">
 						<Switch
 							id="qt-fuzzy"
@@ -218,25 +218,25 @@
 
 	{#if response && response.status === 'ok'}
 		<div
-			class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-4 py-2 font-mono text-xs text-muted-foreground tabular-nums"
+			class="flex flex-col gap-2 rounded-lg border bg-card px-3.5 py-2.5 font-mono text-xs text-muted-foreground tabular-nums sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4"
 		>
 			<span
 				>{t.queryTree.matchedHits}:
 				<strong class="text-foreground">{response.total_hits}</strong></span
 			>
-			<div class="flex flex-wrap items-center gap-3">
+			<div class="grid grid-cols-2 gap-x-4 gap-y-1 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
 				<span
 					>parse_ms: <strong class="text-foreground"
 						>{response.timings.parse_ms.toFixed(2)}</strong
 					></span
 				>
-				<span>·</span>
+				<span class="hidden sm:inline">·</span>
 				<span
 					>optimize_ms: <strong class="text-foreground"
 						>{(response.timings.optimize_ms ?? 0).toFixed(2)}</strong
 					></span
 				>
-				<span>·</span>
+				<span class="hidden sm:inline">·</span>
 				<span
 					>core_ms: <strong class="text-foreground">{response.timings.core_ms.toFixed(2)}</strong
 					></span
@@ -249,6 +249,6 @@
 		astRaw={response?.ast_raw ?? null}
 		astOptimized={response?.ast_optimized ?? null}
 		defaultView="split"
-		heightClass="h-[520px]"
+		heightClass="h-[360px] sm:h-[460px] lg:h-[520px]"
 	/>
 </div>

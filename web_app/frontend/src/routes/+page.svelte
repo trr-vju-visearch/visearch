@@ -110,10 +110,10 @@
 	<title>{t.search.pageTitle}</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
+<div class="mx-auto flex w-full max-w-5xl flex-col gap-5 px-3.5 py-5 sm:gap-6 sm:px-6 sm:py-8">
 	<!-- Header -->
 	<div class="flex flex-col gap-1.5">
-		<h1 class="text-2xl font-semibold tracking-tight">{t.search.heading}</h1>
+		<h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{t.search.heading}</h1>
 		<p class="text-sm text-muted-foreground">
 			{t.search.subtitlePrefix}<code class="font-mono">AND</code>,
 			<code class="font-mono">OR</code>, <code class="font-mono">NOT</code>{t.search.subtitleMid}<code
@@ -140,7 +140,7 @@
 						/>
 					</InputGroup.Root>
 
-					<Button type="submit" disabled={loading} class="sm:w-36">
+					<Button type="submit" disabled={loading} class="w-full sm:w-36">
 						{#if loading}
 							<Spinner data-icon="inline-start" />
 							{t.search.searchingBtn}
@@ -152,8 +152,8 @@
 				</div>
 
 				<!-- Mode Selector & Option Toggles -->
-				<div class="flex flex-wrap items-center justify-between gap-4">
-					<div class="flex flex-wrap items-center gap-3">
+				<div class="flex flex-col gap-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
+					<div class="flex w-full flex-col gap-1.5 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
 						<span class="text-xs font-medium text-muted-foreground">{t.search.rankingMode}</span>
 						<ToggleGroup.Root
 							type="single"
@@ -166,14 +166,15 @@
 							}}
 							variant="outline"
 							size="sm"
+							class="w-full sm:w-auto"
 						>
-							<ToggleGroup.Item value="bm25">BM25</ToggleGroup.Item>
-							<ToggleGroup.Item value="tfidf">TF-IDF</ToggleGroup.Item>
-							<ToggleGroup.Item value="boolean">Boolean</ToggleGroup.Item>
+							<ToggleGroup.Item value="bm25" class="flex-1 sm:flex-initial">BM25</ToggleGroup.Item>
+							<ToggleGroup.Item value="tfidf" class="flex-1 sm:flex-initial">TF-IDF</ToggleGroup.Item>
+							<ToggleGroup.Item value="boolean" class="flex-1 sm:flex-initial">Boolean</ToggleGroup.Item>
 						</ToggleGroup.Root>
 					</div>
 
-					<div class="flex flex-wrap items-center gap-5">
+					<div class="flex flex-wrap items-center gap-x-5 gap-y-2.5">
 						<div class="flex items-center gap-2">
 							<Switch
 								id="toggle-fuzzy"
@@ -206,21 +207,21 @@
 			<Separator />
 
 			<!-- Quick sample queries & Query Tree shortcut -->
-			<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+			<div class="flex flex-col gap-2.5 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
 				<div class="flex flex-wrap items-center gap-1.5">
 					<span class="text-muted-foreground">{t.search.tryExamples}</span>
 					{#each EXAMPLE_QUERIES as ex (ex.label)}
 						<button
 							type="button"
 							onclick={() => applyExample(ex)}
-							class="rounded-md border bg-muted/40 px-2 py-1 font-mono text-[11px] text-foreground transition-colors hover:bg-secondary"
+							class="rounded-md border bg-muted/40 px-2.5 py-1.5 text-left font-mono text-[11px] break-words text-foreground transition-colors hover:bg-secondary"
 						>
 							{ex.label}
 						</button>
 					{/each}
 				</div>
 
-				<Button variant="ghost" size="sm" href={queryTreeHref}>
+				<Button variant="ghost" size="sm" href={queryTreeHref} class="w-full justify-center sm:w-auto">
 					<GitBranchIcon data-icon="inline-start" />
 					{t.search.openFullTree}
 					<ExternalLinkIcon data-icon="inline-end" />
@@ -255,9 +256,9 @@
 	{#if response && response.status === 'ok'}
 		<div class="flex flex-col gap-3">
 			<div
-				class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-2.5 text-xs"
+				class="flex flex-col gap-2.5 rounded-lg border bg-card px-3.5 py-2.5 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-4"
 			>
-				<div class="flex flex-wrap items-center gap-3">
+				<div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
 					<span class="font-medium">
 						<span class="font-mono tabular-nums">{response.total_hits}</span>
 						{response.total_hits === 1 ? t.search.docMatchedSingular : t.search.docMatchedPlural}
@@ -269,25 +270,25 @@
 
 				<!-- Compact Timing Readout -->
 				<div
-					class="flex flex-wrap items-center gap-3 font-mono text-xs text-muted-foreground tabular-nums"
+					class="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums sm:flex sm:flex-wrap sm:items-center sm:gap-3"
 				>
 					<span
 						>parse_ms: <strong class="text-foreground"
 							>{response.timings.parse_ms.toFixed(2)}</strong
 						></span
 					>
-					<span>·</span>
+					<span class="hidden sm:inline">·</span>
 					<span
 						>core_ms: <strong class="text-foreground">{response.timings.core_ms.toFixed(2)}</strong
 						></span
 					>
-					<span>·</span>
+					<span class="hidden sm:inline">·</span>
 					<span
 						>snippet_ms: <strong class="text-foreground"
 							>{response.timings.snippet_ms.toFixed(2)}</strong
 						></span
 					>
-					<span>·</span>
+					<span class="hidden sm:inline">·</span>
 					<span
 						>{t.search.totalLabel}:
 						<strong class="text-foreground">{response.timings.total_ms.toFixed(2)} ms</strong></span
@@ -310,31 +311,31 @@
 
 			<!-- Collapsible Embedded Query Tree Visualizer Panel -->
 			<Collapsible.Root bind:open={showTreePanel} class="rounded-lg border bg-card">
-				<div class="flex items-center justify-between px-4 py-2.5">
+				<div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
 					<Collapsible.Trigger
-						class="inline-flex items-center gap-2 text-xs font-medium hover:text-foreground"
+						class="inline-flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-medium hover:text-foreground"
 					>
-						<GitBranchIcon class="size-4 text-muted-foreground" />
-						<span>{t.search.inlineTreeTitle}</span>
+						<GitBranchIcon class="size-4 shrink-0 text-muted-foreground" />
+						<span class="break-words">{t.search.inlineTreeTitle}</span>
 						<ChevronDownIcon
-							class="size-4 text-muted-foreground transition-transform {showTreePanel
+							class="size-4 shrink-0 text-muted-foreground transition-transform {showTreePanel
 								? 'rotate-180'
 								: ''}"
 						/>
 					</Collapsible.Trigger>
 
-					<Button variant="ghost" size="sm" href={queryTreeHref}>
+					<Button variant="ghost" size="sm" href={queryTreeHref} class="shrink-0">
 						{t.search.fullScreenBtn}
 						<ExternalLinkIcon data-icon="inline-end" />
 					</Button>
 				</div>
 
-				<Collapsible.Content class="border-t p-4">
+				<Collapsible.Content class="border-t p-3 sm:p-4">
 					<QueryTreeVisualizer
 						astRaw={response.ast_raw}
 						astOptimized={response.ast_optimized}
 						defaultView="split"
-						heightClass="h-[340px]"
+						heightClass="h-[280px] sm:h-[340px]"
 					/>
 				</Collapsible.Content>
 			</Collapsible.Root>
@@ -359,12 +360,12 @@
 						<Card.Root class="transition-colors hover:border-foreground/25">
 							<Card.Header class="pb-2">
 								<div class="flex flex-wrap items-start justify-between gap-2">
-									<div class="flex flex-col gap-1">
-										<Card.Title class="text-base font-medium leading-snug">
+									<div class="flex min-w-0 flex-1 flex-col gap-1">
+										<Card.Title class="text-base font-medium leading-snug break-words">
 											{item.title}
 										</Card.Title>
 										<div
-											class="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground tabular-nums"
+											class="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums"
 										>
 											<span>doc_id #{item.doc_id}</span>
 											{#if item.file_type}
@@ -373,13 +374,13 @@
 											{/if}
 											{#if item.filename}
 												<span>·</span>
-												<span>{item.filename}</span>
+												<span class="break-all sm:break-words">{item.filename}</span>
 											{/if}
 										</div>
 									</div>
 
 									{#if response.mode !== 'boolean' && item.score !== null}
-										<Badge variant="secondary" class="font-mono text-xs tabular-nums">
+										<Badge variant="secondary" class="shrink-0 font-mono text-xs tabular-nums">
 											{t.search.scoreLabel}: {item.score.toFixed(4)}
 										</Badge>
 									{/if}
@@ -387,7 +388,7 @@
 							</Card.Header>
 
 							<Card.Content>
-								<p class="text-sm leading-relaxed text-muted-foreground">
+								<p class="text-sm leading-relaxed break-words text-muted-foreground">
 									<!-- Sanitized strictly to strip all tags/attributes except <mark> -->
 									{@html sanitizeSnippetHtml(item.snippet_html)}
 								</p>
