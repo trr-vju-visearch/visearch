@@ -20,10 +20,10 @@ services:
       GITHUB_ORG_NAME: ${GITHUB_ORG_NAME:-trr-vju-visearch}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
     volumes:
-      - C:/Users/Baconway/Documents/visearch-web-branch/shared/sqlite:/app/data
-      - C:/Users/Baconway/Documents/visearch-web-branch/shared/uploads:/app/storage/uploads
-      - C:/Users/Baconway/Documents/visearch-web-branch/shared/index_state:/app/storage/index
-      - C:/Users/Baconway/Documents/visearch-dev:/opt/visearch-engine:ro
+      - ../shared/sqlite:/app/data
+      - ../shared/uploads:/app/storage/uploads
+      - ../shared/index_state:/app/storage/index
+      - ${VISEARCH_ENGINE_PATH:-..}:/opt/visearch-engine:ro
     ports:
       - "8000:8000"
     healthcheck:
@@ -70,7 +70,7 @@ services:
       FASTAPI_URL: http://backend:8000
       GITHUB_ORG_NAME: ${GITHUB_ORG_NAME:-trr-vju-visearch}
     volumes:
-      - C:/Users/Baconway/Documents/visearch-web-branch/shared/sqlite:/app/data
+      - ../shared/sqlite:/app/data
     ports:
       - "3000:3000"
     healthcheck:

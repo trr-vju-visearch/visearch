@@ -19,10 +19,8 @@ skills-lock.json
 data/
 storage/
 
-# Local test code, fixtures & demo-data generator
+# Local frontend test fixtures & generated demo files
 /frontend/tests/
-/backend/tests/
-/backend/src/backend/scripts/seed_demo.py
 **/*visearch-demo-v1-*
 
 # Logs & OS metadata

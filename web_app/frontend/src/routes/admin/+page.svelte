@@ -582,14 +582,26 @@
 									{t.admin.evalCardDescPrefix} ({evalMetrics.cohen_kappa.interpretation})
 								</Card.Description>
 							</div>
-							<Badge variant="secondary" class="font-mono tabular-nums">
-								Cohen's κ = {evalMetrics.cohen_kappa.graded_kappa.toFixed(4)} ({t.admin
-									.observedLabel} {(evalMetrics.cohen_kappa.observed_agreement * 100).toFixed(1)}%)
-							</Badge>
+							<div class="flex flex-wrap items-center gap-2">
+								<Badge variant={evalMetrics.is_seeded_baseline !== false ? 'outline' : 'secondary'}>
+									{evalMetrics.is_seeded_baseline !== false
+										? t.admin.evalSeededBadge
+										: t.admin.evalImportedBadge}
+								</Badge>
+								<Badge variant="secondary" class="font-mono tabular-nums">
+									Cohen's κ = {evalMetrics.cohen_kappa.graded_kappa.toFixed(4)} ({t.admin
+										.observedLabel} {(evalMetrics.cohen_kappa.observed_agreement * 100).toFixed(1)}%)
+								</Badge>
+							</div>
 						</div>
 					</Card.Header>
 
-					<Card.Content>
+					<Card.Content class="flex flex-col gap-3">
+						<p class="text-xs text-muted-foreground">
+							{evalMetrics.is_seeded_baseline !== false
+								? t.admin.evalSeededCaption
+								: t.admin.evalImportedCaption}
+						</p>
 						<Table.Root>
 							<Table.Header>
 								<Table.Row>
@@ -645,11 +657,25 @@
 			{#if benchmark}
 				<Card.Root>
 					<Card.Header>
-						<Card.Title class="text-base font-medium">{t.admin.benchCardTitle}</Card.Title>
-						<Card.Description>{t.admin.benchCardDesc}</Card.Description>
+						<div class="flex flex-wrap items-center justify-between gap-2">
+							<div>
+								<Card.Title class="text-base font-medium">{t.admin.benchCardTitle}</Card.Title>
+								<Card.Description>{t.admin.benchCardDesc}</Card.Description>
+							</div>
+							<Badge variant={benchmark.is_seeded_baseline !== false ? 'outline' : 'secondary'}>
+								{benchmark.is_seeded_baseline !== false
+									? t.admin.benchHybridBadge
+									: t.admin.benchLiveBadge}
+							</Badge>
+						</div>
 					</Card.Header>
 
 					<Card.Content class="flex flex-col gap-4">
+						<p class="text-xs text-muted-foreground">
+							{benchmark.is_seeded_baseline !== false
+								? t.admin.benchHybridCaption
+								: t.admin.benchLiveCaption}
+						</p>
 						<Table.Root>
 							<Table.Header>
 								<Table.Row>

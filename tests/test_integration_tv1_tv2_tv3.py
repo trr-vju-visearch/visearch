@@ -480,6 +480,10 @@ class TestIntegrationTV1TV2TV3(unittest.TestCase):
                 self.assertFalse(runtime.is_mock)
 
                 # Fresh boot starts empty (0 docs).
+                self.assertEqual(
+                    runtime.get_health_counts(),
+                    {"active_docs": 0, "deleted_docs": 0},
+                )
                 stats0 = runtime.get_stats_snapshot()
                 self.assertEqual(stats0["active_docs"], 0)
                 self.assertIsNone(stats0["live_codecs"])
@@ -535,6 +539,10 @@ class TestIntegrationTV1TV2TV3(unittest.TestCase):
                     self.assertGreater(tok_cnt, 0)
 
                 # BM25 free-text + XSS escaping + populated AST for visualizer.
+                self.assertEqual(
+                    runtime.get_health_counts(),
+                    {"active_docs": 3, "deleted_docs": 0},
+                )
                 res_bm25 = runtime.search(
                     "thuế thu nhập doanh nghiệp",
                     mode="bm25",
@@ -551,6 +559,8 @@ class TestIntegrationTV1TV2TV3(unittest.TestCase):
                 self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", top_snip)
                 self.assertIsNotNone(res_bm25["ast_raw"])
                 self.assertIsNotNone(res_bm25["ast_optimized"])
+                # All terms have df > 0 -> BK-Tree must stay lazily unbuilt on WAND path.
+                self.assertEqual(runtime.boolean_service._bk_trees, {})
 
                 # TF-IDF accent-insensitive search hits DOCX table & paragraph.
                 res_tfidf = runtime.search(
@@ -576,6 +586,8 @@ class TestIntegrationTV1TV2TV3(unittest.TestCase):
                 self.assertEqual(res_fuzzy["status"], "ok")
                 self.assertIn("thuếe", res_fuzzy["spell_corrections"])
                 self.assertIn("thuế", res_fuzzy["fuzzy_terms"])
+                # OOV term triggers lazy BK-Tree construction for accent-sensitive index.
+                self.assertIn(True, runtime.boolean_service._bk_trees)
 
                 # Boolean phrase + NOT.
                 res_bool = runtime.search(
@@ -624,9 +636,17 @@ class TestIntegrationTV1TV2TV3(unittest.TestCase):
                 for codec in ("elias_fano", "vbyte", "roaring"):
                     self.assertGreater(live_codecs[codec]["bytes"], 0)
                     self.assertGreater(live_codecs[codec]["bpe"], 0)
+                self.assertFalse(runtime._live_codecs_dirty)
+                self.assertEqual(
+                    runtime.get_stats_snapshot()["live_codecs"], live_codecs
+                )
 
                 # Delete doc 0 (tombstone).
                 self.assertTrue(runtime.delete_document(0))
+                self.assertEqual(
+                    runtime.get_health_counts(),
+                    {"active_docs": 2, "deleted_docs": 1},
+                )
                 res_after_del = runtime.search(
                     "doanh nghiệp",
                     mode="bm25",

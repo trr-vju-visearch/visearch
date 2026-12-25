@@ -46,12 +46,12 @@ def create_app() -> FastAPI:
     def health_check() -> dict[str, object]:
         cur_settings = get_settings()
         runtime = get_engine_runtime(cur_settings)
-        stats = runtime.get_stats_snapshot()
+        counts = runtime.get_health_counts()
         return {
             "status": "ok",
             "engine_mode": "mock_fallback" if runtime.is_mock else "visearch_dev_external",
-            "active_docs": stats.get("active_docs", 0),
-            "deleted_docs": stats.get("deleted_docs", 0),
+            "active_docs": counts["active_docs"],
+            "deleted_docs": counts["deleted_docs"],
             "sqlite_path": str(cur_settings.db_path),
         }
 
