@@ -1,5 +1,6 @@
 # Agent instruction & tooling files
 PROJECT.md
+FEEDBACK.md
 .agents/
 .gemini/
 .claude/

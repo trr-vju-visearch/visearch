@@ -20,7 +20,7 @@
 	<title>{t.unauthorized.pageTitle}</title>
 </svelte:head>
 
-<div class="mx-auto flex min-h-[calc(100vh-4rem)] max-w-lg flex-col justify-center px-4 py-12">
+<div class="mx-auto flex min-h-[calc(100dvh-3.5rem)] w-full max-w-lg flex-col justify-center px-3.5 py-6 sm:px-4 sm:py-12">
 	<Card.Root>
 		{#if data.isFlowError}
 			<Card.Header class="flex flex-col gap-2">
@@ -37,12 +37,12 @@
 					</Alert.Description>
 				</Alert.Root>
 			</Card.Content>
-			<Card.Footer class="flex justify-end gap-2 border-t pt-4">
-				<Button variant="outline" href="/">
+			<Card.Footer class="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
+				<Button variant="outline" href="/" class="w-full sm:w-auto">
 					<SearchIcon data-icon="inline-start" />
 					{t.unauthorized.returnBtn}
 				</Button>
-				<Button href="/login">
+				<Button href="/login" class="w-full sm:w-auto">
 					<LogInIcon data-icon="inline-start" />
 					{t.unauthorized.retryBtn}
 				</Button>
@@ -66,8 +66,8 @@
 					</Alert.Description>
 				</Alert.Root>
 			</Card.Content>
-			<Card.Footer class="flex justify-end border-t pt-4">
-				<Button href="/">
+			<Card.Footer class="flex flex-col border-t pt-4 sm:flex-row sm:justify-end">
+				<Button href="/" class="w-full sm:w-auto">
 					<SearchIcon data-icon="inline-start" />
 					{t.unauthorized.returnBtn}
 				</Button>
