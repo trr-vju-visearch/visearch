@@ -749,7 +749,7 @@ theorem totalScore_optionCons_next_le {c : ActiveCursor} {rs : List ActiveCursor
       simpa [ActiveCursor.toPostings, ht] using hv.1
     simp only [nextCursor, ht, optionCons, totalScore, ActiveCursor.toPostings]
     by_cases heq : c.curDoc = d
-    · rw [weightAt_cons]
+    · rw [weightAt_cons d c.curDoc c.curW ((nd, nw) :: rest)]
       split
       · have hzero : weightAt d ((nd, nw) :: rest) = 0 := by
           apply weightAt_eq_zero_of_all_gt
@@ -758,7 +758,7 @@ theorem totalScore_optionCons_next_le {c : ActiveCursor} {rs : List ActiveCursor
           omega
         omega
       · contradiction
-    · rw [weightAt_cons]
+    · rw [weightAt_cons d c.curDoc c.curW ((nd, nw) :: rest)]
       split
       · contradiction
       · exact Nat.le_refl _
@@ -1508,9 +1508,9 @@ decreasing_by
     omega
   · have hsplit := findPivot_eq_append hpiv
     cases hsplit
-    have h1 := totalPostings_optionCons_skip_lt (target := piv.curDoc) (c := p0)
+    have h1 := totalPostings_optionCons_skip_lt (target := piv.curDoc) (c := c0)
       (rs := prefRest ++ piv :: suff) hlt
-    have h2 : totalPostings (p0 :: (prefRest ++ piv :: suff)) = totalPostings cs := by
+    have h2 : totalPostings (c0 :: (prefRest ++ piv :: suff)) = totalPostings cs := by
       rw [← hcs', totalPostings_sortCursors]
     simp only [totalPostings] at h2
     omega
@@ -1821,11 +1821,11 @@ theorem wandLoop_isExactTopK_aux (cs0 : List ActiveCursor) (k : Nat) (hk : 0 < k
               cases hsplit
               omega
             · -- Nhánh nhảy con trỏ (Trường hợp B)
-              rename_i p0 prefRest _
+              rename_i _ prefRest _
               have hsplit := findPivot_eq_append hpiv
               cases hsplit
               have hltPost := totalPostings_optionCons_skip_lt (target := piv.curDoc)
-                (c := p0) (rs := prefRest ++ piv :: suff) hltPiv
+                (c := c0) (rs := prefRest ++ piv :: suff) hltPiv
               simp only [totalPostings] at hpostS
               exact ih _ _ (by omega) (wandInv_skipStep hk hlenFull hinvS hsortedS hpiv hltPiv)
           · -- Nhánh `c0.curDoc = piv.curDoc`: Trường hợp A
