@@ -63,7 +63,6 @@ theorem intersectLoop_invariant (xs ys acc : List Nat) (x : Nat) :
     | cons b bs ihb =>
       intro hxs hys
       unfold intersectLoop
-      dsimp only
       split
       · rename_i hab
         rw [iha (b :: bs) acc hxs.2 hys]
@@ -148,13 +147,13 @@ theorem intersectSteps_le (xs ys : List Nat) :
     intersectSteps xs ys ≤ xs.length + ys.length := by
   induction xs generalizing ys with
   | nil =>
-    unfold intersectSteps; dsimp only; omega
+    unfold intersectSteps; omega
   | cons a as iha =>
     induction ys with
     | nil =>
-      unfold intersectSteps; dsimp only; omega
+      unfold intersectSteps; omega
     | cons b bs ihb =>
-      unfold intersectSteps; dsimp only
+      unfold intersectSteps
       split
       · have h := iha (b :: bs)
         simp only [List.length_cons] at h ⊢
@@ -220,13 +219,13 @@ theorem evalBool_toNNF (I : String → Nat → Bool) (D : Nat → Bool)
       cases neg with
       | false => simp [toNNF, evalBool, ih1, ih2]
       | true  =>
-        simp [toNNF, evalBool, ih1, ih2, hD] <;>
+        simp [toNNF, evalBool, ih1, ih2] <;>
           (cases evalBool I D q1 d <;> cases evalBool I D q2 d <;> rfl)
     | or q1 q2 ih1 ih2 =>
       cases neg with
       | false => simp [toNNF, evalBool, ih1, ih2]
       | true  =>
-        simp [toNNF, evalBool, ih1, ih2, hD] <;>
+        simp [toNNF, evalBool, ih1, ih2] <;>
           (cases evalBool I D q1 d <;> cases evalBool I D q2 d <;> rfl)
 
 theorem toNNF_preserves_semantics (I : String → Nat → Bool) (D : Nat → Bool)
