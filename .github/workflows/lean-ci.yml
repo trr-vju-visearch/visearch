@@ -20,5 +20,8 @@ jobs:
       - name: Check proofs (zero sorry)
         run: |
           lean --version
-          lean proofs/ViSearchProofs.lean
-          ! grep -En '\bsorry\b' proofs/ViSearchProofs.lean
+          for f in proofs/*.lean; do
+            echo "Verifying $f ..."
+            lean "$f"
+            ! grep -En '\bsorry\b' "$f"
+          done

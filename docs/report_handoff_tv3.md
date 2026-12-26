@@ -1,9 +1,9 @@
 # Báo cáo Tổng hợp & Hướng dẫn Tích hợp Thành viên 3 (ViSearch)
 
-Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướng dẫn tích hợp dành cho **TV1 (`core_index/`)**, **TV2 (`query_engine/`)** và **TV4 (`web_app/`)**. Cập nhật ngày **2026-12-25**.
+Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướng dẫn tích hợp dành cho **TV1 (`core_index/`)**, **TV2 (`query_engine/`)** và **TV4 (`web_app/`)**. Cập nhật ngày **2026-12-27**.
 
 > Tài liệu kỹ thuật kèm theo:
-> - Chứng minh toán học T5 (WAND): [`docs/proof_T5_wand.md`](proof_T5_wand.md)
+> - Chứng minh toán học & kiểm chứng hình thức Lean 4 cho T5 (WAND): [`docs/proof_T5_wand.md`](proof_T5_wand.md), [`proofs/ViSearchT5Wand.lean`](../proofs/ViSearchT5Wand.lean)
 > - Bảng số liệu thực nghiệm & mã LaTeX: [`docs/report_tv3_experiments.md`](report_tv3_experiments.md)
 
 ---
@@ -23,7 +23,9 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 | Dịch vụ HTTP nội bộ cho TV4 | `vn_ranker/service.py`, `tests/test_service.py` | **Xong.** Stdlib `ThreadingHTTPServer` (`127.0.0.1:8001`), hỗ trợ nạp cả `CompactRankedIndex` (`--cache`) lẫn `core_index.ViSearchIndex` (`--tv1-index`), nạp cache `1.59 s` + `gc.freeze()`, trả trường `error_pos` khớp TV2 khi lỗi cú pháp, tích hợp lazy `BooleanQueryService` + `BK-Tree` (`fuzzy_terms`, `GET fuzzy=1\|0`, `POST enable_fuzzy`, `--no-fuzzy`, `--bktree-min-df`, `GET /health` trả `fuzzy_enabled`), chấm ứng viên Boolean qua C++17 `_wand_cpp.rank_candidates`. **WAND (20 truy vấn):** `p50=3.69 ms`, `p95=10.45 ms`, `mean=4.02 ms`, `max=11.12 ms`. **Boolean (5 truy vấn):** `p50=6.76 ms`, `p95=7.64 ms`, `mean=5.43 ms`, `max=7.64 ms` (truy vấn cực rộng `của OR và OR là` `99.780` hits: `20.10 ms`). Hỗ trợ `titles` dạng `dict` lẫn `list`. |
 | Tích hợp trực tiếp TV1 + TV2 + TV3 & tương thích TV4 | `tests/test_integration_tv1_tv2_tv3.py`, `vn_ranker/tv1_adapter.py`, `tests/test_tv1_adapter.py` | **PASS.** Sau PR #15 (`011f441`), `core_index.ViSearchIndex` kết nối **trực tiếp** vào `wand_search()`, `hybrid_search()`, `BooleanQueryService`, `load_service_index()` và `create_http_server()` (không cần bọc adapter); sau PR #18 (`3c92ebe`) và PR #22 (`fd2c5a6`), đã kiểm chứng tương thích thực tế với `ExternalEngineRuntime` của TV4 (`web_app/backend/src/backend/adapters/engine_loader.py`, gồm `get_health_counts()`, lazy `BKTree`, cache `live_codecs` và vòng đời persistence): **`tests/test_integration_tv1_tv2_tv3.py` 5/5 PASS** (`1.469 s`, đủ 3 codec `elias_fano`/`vbyte`/`roaring`, trước & sau `merge_segments()`, `PhraseNode`, `BK-Tree`, `error_pos`, `JsonlDocStore`, 100 doc thật từ `corpus_1k.jsonl` + 5 tombstone, vòng đời `.txt`/`.docx`/`.pdf`). `TV1RankedAdapter` vẫn giữ để tương thích ngược (**9/9 PASS**, 0 skipped). |
 | Harness đối chiếu N4 | `tests/eval_n4_ndcg.py`, `tests/test_n4_eval.py` | **ĐẠT (PASS).** 50 truy vấn `Q01..Q50` (100k docs, ViSearch `p50=2.68 ms` / `p95=5.09 ms` vs Pyserini 2.5.0 / Anserini 2.4.0 Lucene BM25): **`\|Δ nDCG@10\| = 0.0022`** (ngưỡng `≤ 0.01`; `ViSearch=0.9413`, `Pyserini=0.9391` trên `524` pooled silver qrels), `Proxy nDCG@10=0.9875`, `Top-10 Recall=0.9520`, `Top-10 Jaccard=0.9145`, `Mean Score Ratio=2.1884` (kỳ vọng `≈ 2.20`). |
-| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **87/87 unittest PASS, 0 skipped** (`10.522 s`, 0 fail, 0 error; gồm `tests/test_member1.py` 11/11, `tests/test_tv1_adapter.py` 9/9 và `tests/test_integration_tv1_tv2_tv3.py` 5/5) + **2.000/2.000 PASS** (`685.0 ms`). |
+| Chứng minh hình thức Lean 4 (M6, T5) | `proofs/ViSearchT5Wand.lean`, `.github/workflows/lean-ci.yml` | **PASS (CI xanh, 0 `sorry`, 0 cảnh báo).** Kiểm chứng trên Lean 4.37.1 (GitHub Actions): chứng minh đầy đủ T5.1–T5.5 (`wand_pruning_safe`, `wand_early_stop_safe`, `evalAtPivot_score_eq`, `skip_any_prefix_cursor_safe`, `wandSearch_eq_exhaustive`) bảo toàn top-k chính xác và thứ tự phá hòa cố định. |
+| Tự động hóa CI Python & C++17 | `.github/workflows/python-ci.yml` | **PASS (CI xanh).** Tự động cài `requirements.txt`, biên dịch `_wand_cpp`, chạy `unittest discover` và `tests.test_bruteforce_2000` (2.000/2.000) trên mỗi push/PR vào `dev`, `main`. |
+| Tổng kiểm thử tự động | `unittest discover` + `test_bruteforce_2000` | **87/87 unittest PASS, 0 skipped** (`10.705 s`, 0 fail, 0 error; gồm `tests/test_member1.py` 11/11, `tests/test_tv1_adapter.py` 9/9 và `tests/test_integration_tv1_tv2_tv3.py` 5/5) + **2.000/2.000 PASS** (`820.6 ms`). |
 
 ---
 
@@ -80,7 +82,8 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 4. **Đối chiếu số liệu & hợp đồng còn lại:**
    - Số liệu 100k thật trong `docs/report_tv2_experiments.md` đã khớp với `data/index_100k.pkl` (`100,000` tài liệu, `553,793` từ vựng có dấu): T3 giảm `99.1%` phần tử duyệt (`p50=0.008 ms`, `p95=0.060 ms`, `mean=0.041 ms`, `150.76x`); BK-Tree `min_df >= 5/10/20` (`d=1` `p50=18.946 / 11.681 / 7.093 ms`, cắt tỉa `96.8% / 95.6% / 95.2%`).
    - `vn_ranker/service.py` đã bổ sung trường `error_pos` trong phản hồi lỗi cú pháp để khớp `query_engine/service.py` và `docs/report_handoff_tv2.md`.
-   - **Còn lại cần TV2 xử lý:** Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` (giữ nguyên 6 hàm gốc của `SearchIndexInterface`) và đổi `vn_ranker/interfaces.py` thành re-export để thống nhất hợp đồng giữa `core_index/` và `vn_ranker/`. Ngoài ra, `README.md` ở thư mục gốc (commit `7df57fe`) đang bị cắt giữa chừng tại dòng 33 (`└── README.md`, chưa đóng khối code fence và còn thiếu phần kết quả thực nghiệm 4 phân hệ) — cần bổ sung cho hoàn chỉnh.
+   - **Kiểm chứng hình thức Lean 4 (M6):** Kết hợp `proofs/ViSearchProofs.lean` (T1 & T3 của TV2, PR #25) và `proofs/ViSearchT5Wand.lean` (T5 của TV3), `.github/workflows/lean-ci.yml` đã tự động kiểm chứng toàn bộ `proofs/*.lean` với 0 `sorry`.
+   - **Còn lại cần TV2 xử lý:** Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` (giữ nguyên 6 hàm gốc của `SearchIndexInterface`) và đổi `vn_ranker/interfaces.py` thành re-export để thống nhất hợp đồng giữa `core_index/` và `vn_ranker/`. Ngoài ra, `README.md` ở thư mục gốc (commit `7df57fe`) vẫn bị cắt giữa chừng tại dòng 33 (`└── README.md`, chưa đóng khối code fence và còn thiếu phần kết quả thực nghiệm 4 phân hệ) — cần bổ sung cho hoàn chỉnh.
 
 ### 2.3. Dành cho TV4 (`web_app/` — FastAPI + SvelteKit)
 1. **Kiến trúc tích hợp hiện tại (sau PR #18 `3c92ebe` & PR #22 `fd2c5a6`):**
@@ -152,4 +155,4 @@ Tài liệu tổng hợp toàn bộ thành phần đã hoàn thiện và hướn
 
 1. **TV1 (`core_index/`):** Dọn lặp dòng trong `docs/report_tv1_experiments.md`, tối ưu RAM cho `seg.positions` trước khi chạy 100k docs, cập nhật `normalizer` & tách `--tracemalloc` trong `benchmarks/bench_tv1_100k.py`, và cân nhắc expose `get_flat_posting_arrays()` / `get_tombstones_sorted()` để kích hoạt `_wand_cpp` (đạt N3 `< 30 ms`).
 2. **TV2 (`query_engine/`):** Chuyển `NO_MORE_DOCS`, `PostingIterator`, `RankedIndexInterface` vào `shared/interfaces.py` để thống nhất hợp đồng dùng chung, và hoàn thiện nốt `README.md` ở thư mục gốc (đang bị cắt ở dòng 33 sau commit `7df57fe`).
-3. **TV4 (`web_app/`):** Đã hoàn tất 5/5 điểm kỹ thuật tích hợp (PR #22, `fd2c5a6`); chỉ còn cập nhật số liệu thực đo thay cho các cột `reference_estimate` khi nhóm có bộ nhãn gán tay 52 truy vấn và bản chỉ mục 100k nén từ TV1.
+3. **TV4 (`web_app/`):** Đã hoàn tất 5/5 điểm kỹ thuật tích hợp (PR #22, `fd2c5a6`) và giao diện di động (PR #24, `59c0016`); chỉ còn cập nhật số liệu thực đo thay cho các cột `reference_estimate` khi nhóm có bộ nhãn gán tay 52 truy vấn và bản chỉ mục 100k nén từ TV1.
