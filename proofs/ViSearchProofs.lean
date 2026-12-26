@@ -271,8 +271,15 @@ theorem evalAndList_sortByCost (I : String → Nat → Bool) (D : Nat → Bool)
 
 /-! ## Phần 4: Kiểm chứng tính toán trực tiếp trên ví dụ mẫu -/
 
-example : intersectLoop [] [1, 3, 5, 7, 10] [2, 3, 5, 8, 10] = [3, 5, 10] := by decide
-example : intersectSteps [1, 3, 5, 7, 10] [2, 3, 5, 8, 10] = 7 := by decide
+example : intersectLoop [] [1, 3, 5, 7, 10] [2, 3, 5, 8, 10] = [3, 5, 10] := by
+  simp [intersectLoop] <;> decide
+
+example : intersectSteps [1, 3, 5, 7, 10] [2, 3, 5, 8, 10] = 7 := by
+  simp [intersectSteps] <;> decide
+
+example :
+    toNNF false (.not (.or (.term "thue") (.term "phi"))) =
+      .and (.not (.term "thue")) (.not (.term "phi")) := by decide
 example :
     toNNF false (.not (.or (.term "thue") (.term "phi"))) =
       .and (.not (.term "thue")) (.not (.term "phi")) := by decide
