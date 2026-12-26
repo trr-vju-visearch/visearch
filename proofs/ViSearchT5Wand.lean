@@ -1507,6 +1507,7 @@ decreasing_by
       rw [← hcs', totalPostings_sortCursors]
     omega
   · have hsplit := findPivot_eq_append hpiv
+    rw [List.cons_append] at hsplit
     cases hsplit
     have h1 := totalPostings_optionCons_skip_lt (target := piv.curDoc) (c := c0)
       (rs := prefRest ++ piv :: suff) hlt
@@ -1823,6 +1824,7 @@ theorem wandLoop_isExactTopK_aux (cs0 : List ActiveCursor) (k : Nat) (hk : 0 < k
             · -- Nhánh nhảy con trỏ (Trường hợp B)
               rename_i _ prefRest _
               have hsplit := findPivot_eq_append hpiv
+              rw [List.cons_append] at hsplit
               cases hsplit
               have hltPost := totalPostings_optionCons_skip_lt (target := piv.curDoc)
                 (c := c0) (rs := prefRest ++ piv :: suff) hltPiv
