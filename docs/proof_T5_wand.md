@@ -110,3 +110,29 @@ do đó bảo toàn bất biến $H$ chứa đúng top-$k$ của các tài liệ
 Vì mỗi vòng lặp tiến ít nhất một con trỏ trên posting list hữu hạn nên thuật toán luôn kết thúc với $H = H^*$.
 \end{proof}
 ```
+
+---
+
+## 6. Kiểm chứng hình thức bằng Lean 4 (Yêu cầu M6)
+
+Chứng minh Định lý T5 đã được hình thức hóa hoàn chỉnh trong [`proofs/ViSearchT5Wand.lean`](../proofs/ViSearchT5Wand.lean) (Lean 4 thuần, không dùng thư viện ngoài, không dùng `sorry`, kiểm chứng tự động qua [`.github/workflows/lean-ci.yml`](../.github/workflows/lean-ci.yml)).
+
+### Mô hình hóa và các định lý đã chứng minh
+
+Trọng số không âm $q_t \cdot w(t, d)$ (dương trên các posting hiện diện theo Bổ đề 1 đối với BM25 Lucene và TF-IDF) được mô hình hóa trên `Nat` (tương đương biểu diễn điểm cố định chính xác):
+
+| Định lý trong `proofs/ViSearchT5Wand.lean` | Ý nghĩa toán học |
+| :--- | :--- |
+| `better_irrefl`, `better_asymm`, `better_trans`, `better_of_not_better_ne` | Quan hệ phá hòa cố định $\succ$ (`score` giảm dần, `docId` tăng dần) là thứ tự toàn phần chặt trên các `docId` phân biệt. |
+| `wand_pruning_safe` & `wand_pruning_cannot_beat` (**T5.1**) | Khi con trỏ đã sắp xếp theo `curDoc` và `findPivot θ cs = some (pref, piv, suff)` với $\theta > 0$, mọi tài liệu $d < \mathrm{doc}(t_p)$ đều thỏa $S(d) \le \sum_{i < p} \widehat{U}_i < \theta$ nên không thể đánh bại bất kỳ phần tử nào trong top-$k$ hiện tại (kể cả khi $d < h.\mathrm{docId}$). |
+| `wand_early_stop_safe` (**T5.2**) | Khi `findPivot θ cs = none` ($\sum \widehat{U}_i < \theta$ với $\theta > 0$), mọi tài liệu còn lại đều có $S(d) < \theta$, dừng sớm an toàn. |
+| `evalAtPivot_score_eq`, `evalAtPivot_all_gt`, `evalAtPivot_preserves_future` (**T5.3**) | Phép chấm điểm dừng sớm tại `pivDoc` khớp tuyệt đối `totalScore cs pivDoc`, đẩy toàn bộ con trỏ khớp vượt quá `pivDoc` và giữ nguyên điểm các tài liệu $d > \mathrm{pivDoc}$. |
+| `skip_any_prefix_cursor_safe` (**T5.4**) | Thao tác `skipTo` trên **bất kỳ** con trỏ nào thuộc tiền tố trước pivot có `curDoc < piv.curDoc` (bao gồm chiến lược chọn con trỏ có `df` lớn nhất trong `vn_ranker/wand.py`) đều bảo toàn tính hợp lệ, bảo toàn điểm mọi $d \ge \mathrm{piv.curDoc}$ và làm giảm ngặt tổng số posting còn lại. |
+| `wandSearch_isExactTopK` & `isExactTopK_unique` (**T5.5a**) | Vòng lặp `wandLoop` luôn dừng theo đại lượng giảm ngặt `totalPostings cs` và bảo toàn bất biến `WandInv` (bao gồm cả trường hợp tài liệu từng bị cắt tỉa một phần ở từ khác sau đó xuất hiện lại: điểm hiện tại $\le S_0(d) < \theta$ nên bị min-heap từ chối), cho ra tập top-$k$ duy nhất. |
+| `wandSearch_eq_exhaustive` (**T5.5**) | Với mọi truy vấn hợp lệ `cs0` và mọi $k > 0$, `wandSearch k cs0 = exhaustiveSearch k cs0` (trùng khớp tuyệt đối với tìm kiếm vét cạn cả tập tài liệu, điểm số lẫn thứ tự phá hòa). |
+
+Kiểm tra độc lập bằng dòng lệnh:
+
+```bash
+lean proofs/ViSearchT5Wand.lean
+```

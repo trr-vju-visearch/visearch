@@ -1481,17 +1481,17 @@ Vòng lặp thuật toán WAND (`wandLoop`), mô phỏng trực tiếp vòng `wh
 Dừng ngặt theo tổng số posting còn lại `totalPostings cs`.
 -/
 def wandLoop (k : Nat) (cs : List ActiveCursor) (H : List ScoredDoc) : List ScoredDoc :=
-  match hcs' : sortCursors cs with
+  match _hcs' : sortCursors cs with
   | [] => H
   | c0 :: rs =>
     if H.length < k then
       let res := evalAtPivot c0.curDoc (c0 :: rs)
       wandLoop k res.2 (insertTopK k ⟨c0.curDoc, res.1⟩ H)
     else
-      match hpiv : findPivot (lastScore H) (c0 :: rs) with
+      match _hpiv : findPivot (lastScore H) (c0 :: rs) with
       | none => H
       | some (pref, piv, suff) =>
-        if hlt : c0.curDoc < piv.curDoc then
+        if _hlt : c0.curDoc < piv.curDoc then
           match pref with
           | [] => H
           | p0 :: prefRest =>
@@ -1504,20 +1504,20 @@ termination_by totalPostings cs
 decreasing_by
   · have h1 := evalAtPivot_postings_lt (c0 := c0) (rs := rs) (pivDoc := c0.curDoc) rfl
     have h2 : totalPostings (c0 :: rs) = totalPostings cs := by
-      rw [← hcs', totalPostings_sortCursors]
+      rw [← _hcs', totalPostings_sortCursors]
     omega
-  · have hsplit := findPivot_eq_append hpiv
+  · have hsplit := findPivot_eq_append _hpiv
     rw [List.cons_append] at hsplit
     cases hsplit
     have h1 := totalPostings_optionCons_skip_lt (target := piv.curDoc) (c := c0)
-      (rs := prefRest ++ piv :: suff) hlt
+      (rs := prefRest ++ piv :: suff) _hlt
     have h2 : totalPostings (c0 :: (prefRest ++ piv :: suff)) = totalPostings cs := by
-      rw [← hcs', totalPostings_sortCursors]
+      rw [← _hcs', totalPostings_sortCursors]
     simp only [totalPostings] at h2
     omega
   · have h1 := evalAtPivot_postings_lt (c0 := c0) (rs := rs) (pivDoc := c0.curDoc) rfl
     have h2 : totalPostings (c0 :: rs) = totalPostings cs := by
-      rw [← hcs', totalPostings_sortCursors]
+      rw [← _hcs', totalPostings_sortCursors]
     omega
 
 /-- Điểm vào thuật toán WAND top-k. -/
