@@ -11,7 +11,10 @@ export const translations = {
 			signOut: 'Sign out',
 			switchToLight: 'Switch to light mode',
 			switchToDark: 'Switch to dark mode',
-			languageLabel: 'Display language'
+			languageLabel: 'Display language',
+			openMenu: 'Open navigation menu',
+			closeMenu: 'Close navigation menu',
+			mobileMenuAria: 'Mobile navigation'
 		},
 		search: {
 			pageTitle: 'ViSearch – Vietnamese Document Search Engine',
@@ -227,7 +230,8 @@ export const translations = {
 			confirmDeleteBtn: 'Confirm delete',
 			toastIndexedPrefix: 'Indexed',
 			toastDeletedPrefix: 'Marked doc_id #',
-			toastDeletedSuffix: 'as deleted in tombstone bitset'
+			toastDeletedSuffix: 'as deleted in tombstone bitset',
+			scrollHint: 'Swipe horizontally to view all columns'
 		},
 		chart: {
 			title: 'p50 (median) & p95 latency vs N3 thresholds',
@@ -255,7 +259,10 @@ export const translations = {
 			signOut: 'Đăng xuất',
 			switchToLight: 'Chuyển sang giao diện sáng',
 			switchToDark: 'Chuyển sang giao diện tối',
-			languageLabel: 'Ngôn ngữ hiển thị'
+			languageLabel: 'Ngôn ngữ hiển thị',
+			openMenu: 'Mở menu điều hướng',
+			closeMenu: 'Đóng menu điều hướng',
+			mobileMenuAria: 'Điều hướng di động'
 		},
 		search: {
 			pageTitle: 'ViSearch – Máy tìm kiếm văn bản tiếng Việt',
@@ -473,7 +480,8 @@ export const translations = {
 			confirmDeleteBtn: 'Xác nhận xóa',
 			toastIndexedPrefix: 'Đã lập chỉ mục',
 			toastDeletedPrefix: 'Đã đánh dấu xóa doc_id #',
-			toastDeletedSuffix: 'trong bitset tombstone'
+			toastDeletedSuffix: 'trong bitset tombstone',
+			scrollHint: 'Vuốt ngang để xem toàn bộ cột'
 		},
 		chart: {
 			title: 'Độ trễ p50 (trung vị) & p95 so với ngưỡng mục tiêu N3',

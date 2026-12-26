@@ -122,9 +122,11 @@
 	}
 	body {
 		@apply bg-background text-foreground;
+		overflow-x: clip;
 	}
 	html {
 		@apply font-sans;
+		overflow-x: clip;
 	}
 }
 
@@ -138,4 +140,10 @@
 	--xy-controls-button-color: var(--foreground);
 	--xy-controls-button-color-hover: var(--foreground);
 	--xy-controls-button-border-color: var(--border);
+}
+
+@media (max-width: 639px) {
+	.svelte-flow .svelte-flow__controls {
+		margin: 8px;
+	}
 }

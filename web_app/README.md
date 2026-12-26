@@ -2,7 +2,7 @@
 
 Full-stack web interface and evaluation service for **ViSearch** (Vietnamese Document Search Engine with Inverted Index):
 
-- **Frontend (`./frontend`):** SvelteKit 3 + Svelte 5 + Svelte Flow AST Query Tree Visualizer + optional **Vietnamese / English (`VI` / `EN`)** display language + **Dark / Light mode** + BetterAuth (GitHub OAuth enforcing `trr-vju-visearch` owner role).
+- **Frontend (`./frontend`):** SvelteKit 3 + Svelte 5 + mobile-responsive UI (`360px+` mobile drawer, adaptive single/split Svelte Flow AST Query Tree Visualizer, mobile document cards, non-overlapping latency chart) + optional **Vietnamese / English (`VI` / `EN`)** display language + **Dark / Light mode** + BetterAuth (GitHub OAuth enforcing `trr-vju-visearch` owner role, supporting simultaneous local `http://localhost:3000` and Cloudflare Tunnel / reverse-proxy HTTPS deployments via `server.mjs`).
 - **Backend (`./backend`):** FastAPI + SQLite (`WAL` mode, metadata/logs/evaluation only — no FTS5) + thin route adapters integrating the external core search engine (`visearch-dev`) + standalone IR evaluation & Pyserini/Lucene benchmark scripts.
 - **Deployment (`docker-compose.yml`):** Multi-container Docker Compose stack mounting shared SQLite storage at `../shared/sqlite:/app/data`.
 
