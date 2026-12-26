@@ -1,6 +1,6 @@
 # Tổng hợp Số liệu Thực nghiệm Thành viên 3 (ViSearch)
 
-Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 (cập nhật ngày **2026-12-25**). Hướng dẫn tích hợp cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](report_handoff_tv3.md).
+Tài liệu tổng hợp toàn bộ số liệu thực nghiệm **đã kiểm chứng** (kèm bảng LaTeX sẵn dùng) cho phần việc Thành viên 3 (cập nhật ngày **2026-12-27**). Hướng dẫn tích hợp cho TV1/TV2/TV4 xem tại [`docs/report_handoff_tv3.md`](report_handoff_tv3.md).
 
 ---
 
@@ -33,7 +33,8 @@ Thu thập bằng `vn_ranker/corpus.py` theo cơ chế streaming trực tiếp `
 | `tests/test_service.py` | Unit test `hybrid_search`, `BK-Tree`, `JsonlDocStore`, `load_service_index`, `error_pos`, C++17 `rank_candidates` bit-for-bit vs Python, HTTP server (`/health`, `/search`, `400`/`404`) | **7/7 PASS** | Đủ 7 kịch bản kiểm thử |
 | `tests/test_build_cpp.py` | Unit test nhận diện trình biên dịch POSIX/Windows cho `build_cpp.py` | **6/6 PASS** | Đủ 6 kịch bản kiểm thử |
 | `tests/test_tv1_adapter.py` | Unit test `TV1RankedAdapter` & kiểm chứng `ViSearchIndex` | **9/9 PASS** | 0 skipped (cả 3 test `ViSearchIndex` thật đều PASS) |
-| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`, gồm `tests/test_member1.py` 11/11) | **87/87 PASS** (`0 skipped`) | `10.522 s` (0 failures, 0 errors; `test_wand_1000` `2.238,8 ms`, cắt tỉa `79.5%`) |
+| `proofs/ViSearchT5Wand.lean` (M6, T5) | Chứng minh hình thức bằng Lean 4.37.1 cho thuật toán WAND (`wand_pruning_safe`, `wand_early_stop_safe`, `skip_any_prefix_cursor_safe`, `wandSearch_eq_exhaustive`) | **PASS (0 `sorry`, 0 cảnh báo)** | Kiểm chứng tự động trên GitHub Actions (`.github/workflows/lean-ci.yml`) |
+| Tổng `unittest discover` | Toàn bộ repo (`tests/test_*.py`, gồm `tests/test_member1.py` 11/11) | **87/87 PASS** (`0 skipped`) | `10.705 s` (0 failures, 0 errors; `test_wand_1000` `2.240,4 ms`, cắt tỉa `79.5%`; tự động hóa CI qua `.github/workflows/python-ci.yml`) |
 
 ---
 
