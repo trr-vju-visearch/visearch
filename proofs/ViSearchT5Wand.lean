@@ -95,6 +95,7 @@ theorem better_of_score_lt {a b : ScoredDoc} (hlt : b.score < a.score) : better 
 
 theorem better_mono_right {h : ScoredDoc} {d s1 s2 : Nat}
     (hb : better h ⟨d, s2⟩) (hle : s1 ≤ s2) : better h ⟨d, s1⟩ := by
+  simp only [better] at hb ⊢
   cases hb with
   | inl hlt => exact Or.inl (by omega)
   | inr heq =>
@@ -167,15 +168,18 @@ def weightAt (d : Nat) : List Posting → Nat
   | [] => 0
   | (doc, w) :: rest => if doc = d then w else weightAt d rest
 
+theorem weightAt_cons (d doc w : Nat) (rest : List Posting) :
+    weightAt d ((doc, w) :: rest) = if doc = d then w else weightAt d rest := rfl
+
 theorem weightAt_eq_zero_of_all_gt (d : Nat) :
     ∀ ps : List Posting, (∀ p ∈ ps, d < p.1) → weightAt d ps = 0
   | [], _ => rfl
   | (doc, w) :: rest, h => by
     have hlt : d < doc := h (doc, w) (List.mem_cons.mpr (Or.inl rfl))
-    have hne : ¬ (doc = d) := by omega
-    unfold weightAt
-    rw [if_neg hne]
-    exact weightAt_eq_zero_of_all_gt d rest (fun p hp => h p (List.mem_cons.mpr (Or.inr hp)))
+    rw [weightAt_cons]
+    split
+    · omega
+    · exact weightAt_eq_zero_of_all_gt d rest (fun p hp => h p (List.mem_cons.mpr (Or.inr hp)))
 
 theorem weightAt_eq_zero_of_lt_head {d doc w : Nat} {rest : List Posting}
     (h : d < doc) (hs : StrictlySorted ((doc, w) :: rest)) :
@@ -201,6 +205,9 @@ theorem weightAt_le_ub (d ub : Nat) :
 def skipTo (target : Nat) : List Posting → List Posting
   | [] => []
   | (d, w) :: rest => if d < target then skipTo target rest else (d, w) :: rest
+
+theorem skipTo_cons (target d w : Nat) (rest : List Posting) :
+    skipTo target ((d, w) :: rest) = if d < target then skipTo target rest else (d, w) :: rest := rfl
 
 theorem skipTo_length_le (target : Nat) :
     ∀ ps : List Posting, (skipTo target ps).length ≤ ps.length
@@ -255,22 +262,22 @@ theorem weightAt_skipTo_eq (target d : Nat) (hle : target ≤ d) :
     ∀ ps : List Posting, weightAt d (skipTo target ps) = weightAt d ps
   | [] => rfl
   | (doc, w) :: rest => by
-    unfold skipTo
+    rw [skipTo_cons]
     split
     · rename_i hlt
-      have hne : ¬ (doc = d) := by omega
-      rw [weightAt_skipTo_eq target d hle rest]
-      unfold weightAt
-      rw [if_neg hne]
+      rw [weightAt_skipTo_eq target d hle rest, weightAt_cons]
+      split
+      · omega
+      · rfl
     · rfl
 
 theorem weightAt_skipTo_le (target d : Nat) :
     ∀ ps : List Posting, StrictlySorted ps → weightAt d (skipTo target ps) ≤ weightAt d ps
   | [], _ => Nat.le_refl 0
   | (doc, w) :: rest, hs => by
-    unfold skipTo
+    rw [skipTo_cons]
     split
-    · unfold weightAt
+    · rw [weightAt_cons]
       split
       · rename_i heq
         have hih := weightAt_skipTo_le target d rest hs.2
@@ -300,6 +307,9 @@ def sumUb : List ActiveCursor → Nat
 def totalPostings : List ActiveCursor → Nat
   | [] => 0
   | c :: rs => c.numPostings + totalPostings rs
+
+theorem totalPostings_cons (c : ActiveCursor) (rs : List ActiveCursor) :
+    totalPostings (c :: rs) = c.numPostings + totalPostings rs := rfl
 
 theorem totalScore_append (xs ys : List ActiveCursor) (d : Nat) :
     totalScore (xs ++ ys) d = totalScore xs d + totalScore ys d := by
@@ -406,7 +416,7 @@ theorem insertCursor_sorted (c : ActiveCursor) (cs : List ActiveCursor)
     (hs : CursorsSorted cs) : CursorsSorted (insertCursor c cs) := by
   induction cs with
   | nil =>
-    exact ⟨fun _ h => by cases h, trivial⟩
+    exact ⟨(fun _ h => by cases h), trivial⟩
   | cons h t ih =>
     unfold insertCursor
     split
@@ -650,7 +660,7 @@ theorem wand_pruning_cannot_beat {cs pref suff : List ActiveCursor} {piv : Activ
     (hd : d < piv.curDoc) (hh : θ ≤ h.score) :
     better h ⟨d, totalScore cs d⟩ ∧ ¬ better ⟨d, totalScore cs d⟩ h := by
   have hlt : totalScore cs d < θ := wand_pruning_safe hv hsorted hth hpiv hd
-  have hb : better h ⟨d, totalScore cs d⟩ := Or.inl (by omega)
+  have hb : better h ⟨d, totalScore cs d⟩ := Or.inl (by dsimp only; omega)
   exact ⟨hb, better_asymm hb⟩
 
 /--
@@ -738,16 +748,20 @@ theorem totalScore_optionCons_next_le {c : ActiveCursor} {rs : List ActiveCursor
     have hss : StrictlySorted ((c.curDoc, c.curW) :: (nd, nw) :: rest) := by
       simpa [ActiveCursor.toPostings, ht] using hv.1
     simp only [nextCursor, ht, optionCons, totalScore, ActiveCursor.toPostings]
-    unfold weightAt
-    split
-    · rename_i heq
-      have hzero : weightAt d ((nd, nw) :: rest) = 0 := by
-        apply weightAt_eq_zero_of_all_gt
-        intro q hq
-        have hlt := hss.1 q hq
+    by_cases heq : c.curDoc = d
+    · rw [weightAt_cons]
+      split
+      · have hzero : weightAt d ((nd, nw) :: rest) = 0 := by
+          apply weightAt_eq_zero_of_all_gt
+          intro q hq
+          have hlt := hss.1 q hq
+          omega
         omega
-      omega
-    · exact Nat.le_refl _
+      · contradiction
+    · rw [weightAt_cons]
+      split
+      · contradiction
+      · exact Nat.le_refl _
 
 /--
 Chấm điểm chính xác tại `pivDoc` trên danh sách con trỏ đã sắp xếp:
@@ -758,8 +772,8 @@ def evalAtPivot (pivDoc : Nat) : List ActiveCursor → Nat × List ActiveCursor
   | [] => (0, [])
   | c :: rs =>
     if c.curDoc = pivDoc then
-      let (s, rest') := evalAtPivot pivDoc rs
-      (c.curW + s, optionCons (nextCursor c) rest')
+      let res := evalAtPivot pivDoc rs
+      (c.curW + res.1, optionCons (nextCursor c) res.2)
     else
       (0, c :: rs)
 
@@ -776,9 +790,10 @@ theorem evalAtPivot_score_eq {cs : List ActiveCursor} {pivDoc : Nat}
     · rename_i heq
       have hih := ih hv.2 hsorted.2 (fun r hr => hge r (List.mem_cons.mpr (Or.inr hr)))
       simp only [totalScore, ActiveCursor.toPostings]
-      unfold weightAt
-      rw [if_pos heq]
-      omega
+      rw [weightAt_cons]
+      split
+      · omega
+      · contradiction
     · rename_i hne
       have hcge := hge c (List.mem_cons.mpr (Or.inl rfl))
       have hclt : pivDoc < c.curDoc := by omega
@@ -850,9 +865,10 @@ theorem evalAtPivot_totalScore_le {cs : List ActiveCursor} {pivDoc d : Nat}
   | cons c rs ih =>
     unfold evalAtPivot
     split
-    · have h1 := totalScore_optionCons_next_le (rs := (evalAtPivot pivDoc rs).2) (d := d) hv.1
+    · dsimp only
+      have h1 := totalScore_optionCons_next_le (rs := (evalAtPivot pivDoc rs).2) (d := d) hv.1
       have h2 := ih hv.2
-      unfold totalScore
+      simp only [totalScore] at h1 ⊢
       omega
     · exact Nat.le_refl _
 
@@ -863,7 +879,8 @@ theorem evalAtPivot_allValid {cs : List ActiveCursor} {pivDoc : Nat}
   | cons c rs ih =>
     unfold evalAtPivot
     split
-    · have hrest := ih hv.2
+    · dsimp only
+      have hrest := ih hv.2
       cases hnxt : nextCursor c with
       | none => exact hrest
       | some nc => exact ⟨(nextCursor_valid hv.1 hnxt).1, hrest⟩
@@ -876,8 +893,9 @@ theorem evalAtPivot_postings_le (pivDoc : Nat) (cs : List ActiveCursor) :
   | cons c rs ih =>
     unfold evalAtPivot
     split
-    · rw [totalPostings_optionCons_next]
-      unfold totalPostings ActiveCursor.numPostings
+    · dsimp only
+      rw [totalPostings_optionCons_next, totalPostings_cons]
+      unfold ActiveCursor.numPostings
       omega
     · exact Nat.le_refl _
 
@@ -885,11 +903,13 @@ theorem evalAtPivot_postings_lt {c0 : ActiveCursor} {rs : List ActiveCursor} {pi
     (heq : c0.curDoc = pivDoc) :
     totalPostings (evalAtPivot pivDoc (c0 :: rs)).2 < totalPostings (c0 :: rs) := by
   unfold evalAtPivot
-  rw [if_pos heq]
-  have hle := evalAtPivot_postings_le pivDoc rs
-  rw [totalPostings_optionCons_next]
-  unfold totalPostings ActiveCursor.numPostings
-  omega
+  split
+  · dsimp only
+    have hle := evalAtPivot_postings_le pivDoc rs
+    rw [totalPostings_optionCons_next, totalPostings_cons]
+    unfold ActiveCursor.numPostings
+    omega
+  · contradiction
 
 /-- Tính chất của `skipCursor`: bảo toàn hợp lệ, bảo toàn điểm `d ≥ target`, không làm tăng điểm, giảm ngặt `totalPostings`. -/
 theorem skipCursor_valid {target : Nat} {c c' : ActiveCursor}
@@ -919,14 +939,17 @@ theorem totalScore_optionCons_skip_eq {target d : Nat} {c : ActiveCursor} {rs : 
   have hweq := weightAt_skipTo_eq target d hle c.toPostings
   cases hsk : skipTo target c.toPostings with
   | nil =>
-    rw [hsk] at hweq
-    simp [optionCons]
-    unfold weightAt at hweq
+    have hzero : weightAt d c.toPostings = 0 := by
+      have h0 : weightAt d [] = weightAt d c.toPostings := by rw [← hsk]; exact hweq
+      exact h0.symm
+    simp only [optionCons, hzero]
     omega
   | cons p rest =>
     rcases p with ⟨d', w'⟩
     rw [hsk] at hweq
-    simp [optionCons, totalScore, ActiveCursor.toPostings, hweq]
+    simp only [optionCons, totalScore, ActiveCursor.toPostings]
+    rw [hweq]
+    rfl
 
 theorem totalScore_optionCons_skip_le {target d : Nat} {c : ActiveCursor} {rs : List ActiveCursor}
     (hv : CursorValid c) :
@@ -940,7 +963,8 @@ theorem totalScore_optionCons_skip_le {target d : Nat} {c : ActiveCursor} {rs : 
   | cons p rest =>
     rcases p with ⟨d', w'⟩
     rw [hsk] at hwle
-    simp only [optionCons, totalScore, ActiveCursor.toPostings]
+    change weightAt d ((d', w') :: rest) + totalScore rs d ≤
+      weightAt d c.toPostings + totalScore rs d
     omega
 
 theorem totalPostings_optionCons_skip_lt {target : Nat} {c : ActiveCursor} {rs : List ActiveCursor}
@@ -949,8 +973,10 @@ theorem totalPostings_optionCons_skip_lt {target : Nat} {c : ActiveCursor} {rs :
       c.numPostings + totalPostings rs := by
   unfold skipCursor
   have hskEq : skipTo target c.toPostings = skipTo target c.tail := by
-    unfold ActiveCursor.toPostings skipTo
-    rw [if_pos hlt]
+    rw [ActiveCursor.toPostings, skipTo_cons]
+    split
+    · rfl
+    · omega
   have hlen : (skipTo target c.tail).length ≤ c.tail.length := skipTo_length_le target c.tail
   cases hsk : skipTo target c.toPostings with
   | nil =>
@@ -975,17 +1001,16 @@ thay `c` bằng `skipCursor piv.curDoc c` sẽ:
 - không làm tăng điểm cho bất kỳ `d` nào.
 -/
 theorem skip_any_prefix_cursor_safe {pL pR suff : List ActiveCursor} {c piv : ActiveCursor}
-    (hv : AllValid (pL ++ c :: pR ++ piv :: suff))
+    (hv : AllValid (pL ++ (c :: (pR ++ piv :: suff))))
     (hlt : c.curDoc < piv.curDoc) :
     let cs' := pL ++ optionCons (skipCursor piv.curDoc c) (pR ++ piv :: suff)
     AllValid cs' ∧
-    totalPostings cs' < totalPostings (pL ++ c :: pR ++ piv :: suff) ∧
-    (∀ d, piv.curDoc ≤ d → totalScore cs' d = totalScore (pL ++ c :: pR ++ piv :: suff) d) ∧
-    (∀ d, totalScore cs' d ≤ totalScore (pL ++ c :: pR ++ piv :: suff) d) := by
+    totalPostings cs' < totalPostings (pL ++ (c :: (pR ++ piv :: suff))) ∧
+    (∀ d, piv.curDoc ≤ d → totalScore cs' d = totalScore (pL ++ (c :: (pR ++ piv :: suff))) d) ∧
+    (∀ d, totalScore cs' d ≤ totalScore (pL ++ (c :: (pR ++ piv :: suff))) d) := by
   have hv1 := allValid_append.mp hv
-  have hv2 := allValid_append.mp hv1.2
-  have hvc : CursorValid c := hv2.1.1
-  have hvRest : AllValid (pR ++ piv :: suff) := allValid_append.mpr ⟨hv2.1.2, hv2.2⟩
+  have hvc : CursorValid c := hv1.2.1
+  have hvRest : AllValid (pR ++ piv :: suff) := hv1.2.2
   refine ⟨?_, ?_, ?_, ?_⟩
   · apply allValid_append.mpr
     refine ⟨hv1.1, ?_⟩
@@ -993,16 +1018,16 @@ theorem skip_any_prefix_cursor_safe {pL pR suff : List ActiveCursor} {c piv : Ac
     | none => exact hvRest
     | some c' => exact ⟨(skipCursor_valid hvc hsk).1, hvRest⟩
   · have hlt' := totalPostings_optionCons_skip_lt (rs := pR ++ piv :: suff) hlt
-    simp only [totalPostings_append, List.cons_append, totalPostings] at hlt' ⊢
+    simp only [totalPostings_append, totalPostings] at hlt' ⊢
     omega
   · intro d hle
     have heq := totalScore_optionCons_skip_eq (rs := pR ++ piv :: suff) hle (c := c)
-    simp only [totalScore_append, List.cons_append, totalScore] at heq ⊢
+    simp only [totalScore_append, totalScore] at heq ⊢
     omega
   · intro d
     have hle := totalScore_optionCons_skip_le (target := piv.curDoc) (d := d)
       (rs := pR ++ piv :: suff) hvc
-    simp only [totalScore_append, List.cons_append, totalScore] at hle ⊢
+    simp only [totalScore_append, totalScore] at hle ⊢
     omega
 
 /-! ## Phần 6: Tập Top-k sắp thứ tự và các bổ đề bảo toàn -/
@@ -1192,7 +1217,7 @@ theorem insertBetter_sorted {x : ScoredDoc} {H : List ScoredDoc}
     TopKSorted (insertBetter x H) := by
   induction H with
   | nil =>
-    exact ⟨fun _ h => by cases h, trivial⟩
+    exact ⟨(fun _ h => by cases h), trivial⟩
   | cons h t ih =>
     unfold insertBetter
     split
@@ -1220,8 +1245,10 @@ theorem insertBetter_eq_append_of_all_better {x : ScoredDoc} {H : List ScoredDoc
     have hbhx : better h x := hall h (List.mem_cons.mpr (Or.inl rfl))
     have hnb : ¬ better x h := better_asymm hbhx
     unfold insertBetter
-    rw [if_neg hnb, ih (fun y hy => hall y (List.mem_cons.mpr (Or.inr hy)))]
-    rfl
+    split
+    · contradiction
+    · rw [ih (fun y hy => hall y (List.mem_cons.mpr (Or.inr hy)))]
+      rfl
 
 theorem insertTopK_noop_of_all_better {k : Nat} {x : ScoredDoc} {H : List ScoredDoc}
     (hlen : H.length = k) (hall : ∀ h ∈ H, better h x) :
@@ -1244,18 +1271,16 @@ theorem insertTopK_preserves_beaten {k : Nat} {x z : ScoredDoc} {H : List Scored
   cases mem_insertBetter.mp hmem with
   | inr hInH => exact hbeat h' hInH
   | inl heq =>
-    rw [heq]
-    obtain ⟨ev, hevDrop⟩ := dropK_nonempty_of_lt (k := k) (xs := insertBetter x H) (by omega)
-    have hsplit := takeK_append_dropK k (insertBetter x H)
+    subst heq
+    obtain ⟨ev, hevDrop⟩ := dropK_nonempty_of_lt (k := k) (xs := insertBetter h' H) (by omega)
+    have hsplit := takeK_append_dropK k (insertBetter h' H)
     rw [← hsplit] at hsIns
-    have hbxEv : better x ev := by
-      have hxTake : x ∈ takeK k (insertBetter x H) := by rw [← heq]; exact hh'
-      exact topKSorted_append_better hsIns x hxTake ev hevDrop
-    have hevMem : ev ∈ insertBetter x H := mem_dropK_imp hevDrop
+    have hbxEv : better h' ev := topKSorted_append_better hsIns h' hh' ev hevDrop
+    have hevMem : ev ∈ insertBetter h' H := mem_dropK_imp hevDrop
     cases mem_insertBetter.mp hevMem with
     | inl hevX =>
       rw [hevX] at hbxEv
-      exact False.elim (better_irrefl x hbxEv)
+      exact False.elim (better_irrefl h' hbxEv)
     | inr hevH => exact better_trans hbxEv (hbeat ev hevH)
 
 theorem lastScore_le_all {H : List ScoredDoc} (hs : TopKSorted H) :
@@ -1361,6 +1386,7 @@ theorem sorted_subset_length {H1 H2 : List ScoredDoc}
           | inr hmem => exact hmem
         have hrec := ih hs1.2 hs2 hsub'
         have hle := hrec.1
+        simp only [List.length_cons] at hle
         refine ⟨by simp only [List.length_cons]; omega, ?_⟩
         intro _ _ _
         simp only [List.length_cons]
@@ -1466,7 +1492,7 @@ def wandLoop (k : Nat) (cs : List ActiveCursor) (H : List ScoredDoc) : List Scor
       | none => H
       | some (pref, piv, suff) =>
         if hlt : c0.curDoc < piv.curDoc then
-          match hpref : pref with
+          match pref with
           | [] => H
           | p0 :: prefRest =>
             let nextCs := optionCons (skipCursor piv.curDoc p0) (prefRest ++ piv :: suff)
@@ -1481,7 +1507,6 @@ decreasing_by
       rw [← hcs', totalPostings_sortCursors]
     omega
   · have hsplit := findPivot_eq_append hpiv
-    rw [hpref] at hsplit
     cases hsplit
     have h1 := totalPostings_optionCons_skip_lt (target := piv.curDoc) (c := p0)
       (rs := prefRest ++ piv :: suff) hlt
@@ -1542,7 +1567,7 @@ theorem wandInv_evalStep {cs0 rs : List ActiveCursor} {c0 : ActiveCursor}
   have hscorePos : 0 < (evalAtPivot c0.curDoc (c0 :: rs)).1 := by
     rw [hscoreEq]
     have hwpos : 0 < c0.curW := hv.1.2.1.1
-    simp only [totalScore, ActiveCursor.toPostings, weightAt, if_pos rfl]
+    simp only [totalScore, ActiveCursor.toPostings, weightAt, ↓reduceIte]
     omega
   have htruePos : 0 < totalScore cs0 c0.curDoc := by
     have h0 := hle c0.curDoc
@@ -1602,9 +1627,10 @@ theorem wandInv_evalStep {cs0 rs : List ActiveCursor} {c0 : ActiveCursor}
       -- Trường hợp chính: chưa mất posting nào của `c0.curDoc`, điểm bằng đúng `totalScore cs0 c0.curDoc`.
       have hscoreTrue : (evalAtPivot c0.curDoc (c0 :: rs)).1 = totalScore cs0 c0.curDoc := by
         rw [hscoreEq, hExactScore]
-      set x : ScoredDoc := ⟨c0.curDoc, (evalAtPivot c0.curDoc (c0 :: rs)).1⟩
+      let x : ScoredDoc := ⟨c0.curDoc, (evalAtPivot c0.curDoc (c0 :: rs)).1⟩
       have hxEq : x = ⟨c0.curDoc, totalScore cs0 c0.curDoc⟩ := by
-        simp [x, hscoreTrue]
+        dsimp [x]
+        rw [hscoreTrue]
       have hsIns : TopKSorted (insertBetter x H) := insertBetter_sorted hts hfresh
       dsimp only
       refine ⟨hnextValid, takeK_sorted hsIns, takeK_length_le k _, ?_, ?_, hnextLe, ?_⟩
@@ -1669,7 +1695,7 @@ theorem wandInv_skipStep {cs0 prefRest suff : List ActiveCursor} {p0 piv : Activ
     omega
   have hthPos : 0 < lastScore H := lastScore_pos hHne (fun h hh => (hmem h hh).2)
   have hSkip := skip_any_prefix_cursor_safe (pL := []) (pR := prefRest) (suff := suff)
-    (c := p0) (piv := piv) (by simpa using hv) hlt
+    (c := p0) (piv := piv) hv hlt
   refine ⟨hSkip.1, hts, hlen, hmem, ?_, ?_, ?_⟩
   · intro x hx c' hc'
     cases hsk : skipCursor piv.curDoc p0 with
@@ -1688,7 +1714,7 @@ theorem wandInv_skipStep {cs0 prefRest suff : List ActiveCursor} {p0 piv : Activ
   · intro d
     have h1 := hSkip.2.2.2 d
     have h2 := hle d
-    simp only [List.nil_append, List.cons_append] at h1
+    simp only [List.nil_append] at h1
     omega
   · intro d hpos
     cases hcomp d hpos with
@@ -1699,14 +1725,14 @@ theorem wandInv_skipStep {cs0 prefRest suff : List ActiveCursor} {p0 piv : Activ
       | inr h3 =>
         by_cases hge : piv.curDoc ≤ d
         · have heq := hSkip.2.2.1 d hge
-          simp only [List.nil_append, List.cons_append] at heq
+          simp only [List.nil_append] at heq
           exact Or.inr (Or.inr (by rw [heq, h3]))
         · have hPrune : totalScore (p0 :: (prefRest ++ piv :: suff)) d < lastScore H :=
             wand_pruning_safe hv hsorted hthPos hpiv (by omega)
           refine Or.inr (Or.inl ⟨hlenFull, ?_⟩)
           intro h hh
           have hleH := lastScore_le_all hts h hh
-          exact better_of_score_lt (by omega)
+          exact better_of_score_lt (by dsimp only; omega)
 
 /-- Chứng minh quy nạp hoàn chỉnh: `wandLoop` luôn trả về tập top-k chính xác `IsExactTopK`. -/
 theorem wandLoop_isExactTopK_aux (cs0 : List ActiveCursor) (k : Nat) (hk : 0 < k) :
@@ -1729,7 +1755,8 @@ theorem wandLoop_isExactTopK_aux (cs0 : List ActiveCursor) (k : Nat) (hk : 0 < k
         cases h23 with
         | inl h2 => exact Or.inr h2
         | inr h3 =>
-          unfold totalScore at h3
+          have h0 : totalScore [] d = 0 := rfl
+          rw [h0] at h3
           omega
     | cons c _ =>
       unfold totalPostings ActiveCursor.numPostings at hbound
@@ -1752,7 +1779,8 @@ theorem wandLoop_isExactTopK_aux (cs0 : List ActiveCursor) (k : Nat) (hk : 0 < k
         cases h23 with
         | inl h2 => exact Or.inr h2
         | inr h3 =>
-          unfold totalScore at h3
+          have h0 : totalScore [] d = 0 := rfl
+          rw [h0] at h3
           omega
     · rename_i c0 rs hcsCons
       rw [hcsCons] at hinvS hsortedS hpostS
@@ -1783,26 +1811,22 @@ theorem wandLoop_isExactTopK_aux (cs0 : List ActiveCursor) (k : Nat) (hk : 0 < k
               refine Or.inr ⟨hlenFull, ?_⟩
               intro h hh
               have hleH := lastScore_le_all hts h hh
-              exact better_of_score_lt (by omega)
+              exact better_of_score_lt (by dsimp only; omega)
         · rename_i pref piv suff hpiv
           split
           · rename_i hltPiv
             split
             · -- `pref = []` mâu thuẫn với `c0.curDoc < piv.curDoc`
-              rename_i hprefNil
               have hsplit := findPivot_eq_append hpiv
-              rw [hprefNil] at hsplit
               cases hsplit
               omega
             · -- Nhánh nhảy con trỏ (Trường hợp B)
-              rename_i p0 prefRest hprefCons
+              rename_i p0 prefRest _
               have hsplit := findPivot_eq_append hpiv
-              rw [hprefCons] at hsplit
               cases hsplit
               have hltPost := totalPostings_optionCons_skip_lt (target := piv.curDoc)
                 (c := p0) (rs := prefRest ++ piv :: suff) hltPiv
               simp only [totalPostings] at hpostS
-              rw [hprefCons] at hpiv
               exact ih _ _ (by omega) (wandInv_skipStep hk hlenFull hinvS hsortedS hpiv hltPiv)
           · -- Nhánh `c0.curDoc = piv.curDoc`: Trường hợp A
             have hltPost := evalAtPivot_postings_lt (c0 := c0) (rs := rs) (pivDoc := c0.curDoc) rfl
@@ -1930,13 +1954,13 @@ theorem exhaustiveFold_spec (cs0 : List ActiveCursor) (k : Nat) :
   induction ds with
   | nil =>
     intro _ _
-    exact ⟨trivial, Nat.zero_le k, fun _ h => by cases h, fun _ h => by cases h⟩
+    exact ⟨trivial, Nat.zero_le k, (fun _ h => by cases h), (fun _ h => by cases h)⟩
   | cons d rest ih =>
     intro hnd hpos
     have hrec := ih hnd.2 (fun y hy => hpos y (List.mem_cons.mpr (Or.inr hy)))
     rcases hrec with ⟨hts, hlen, hmem, hcomp⟩
-    set H := exhaustiveFold cs0 k rest
-    set x : ScoredDoc := ⟨d, totalScore cs0 d⟩
+    let H := exhaustiveFold cs0 k rest
+    let x : ScoredDoc := ⟨d, totalScore cs0 d⟩
     have hfresh : ∀ h ∈ H, h.docId ≠ x.docId := by
       intro h hh heq
       have hIn := (hmem h hh).1
